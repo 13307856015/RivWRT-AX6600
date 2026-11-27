@@ -5,7 +5,7 @@
 #
 # 本脚本产出的内容：
 #   /etc/uci-defaults  96-fullcone · 98-net-fix · 99-podman · 99-menus
-#   /etc/init.d        rivwrt-wifi（三频固化，S99 自启）+ banner
+#   /etc/init.d        rivwrt-wifi（无线看护，S99 自启）+ banner
 #   /package/          自建包：luci-app-rivwrt-nss · podman-compose
 #   树内补丁（白名单）：DTS 端口互换 · KERNEL_SIZE=12288k ·
 #                      daede 暗色屏蔽 · 主题依赖/SSID/内存水位线
@@ -293,8 +293,8 @@ fi
 # 上游对本设备写死 LAN = "lan1 lan2 lan3 lan4"、WAN = "wan"。改名后该列表里的
 # lan2 已不存在、wan 也不存在，会向 br-lan 塞入无效成员、并让 WAN 指向不存在的设备。
 #
-# 该行与 gl-ax1800 / nn6000-v2 / mr7350 / mr7500 / fap650 共用；本固件只编
-# jdcloud_re-cs-02，且已确认该字符串全树唯一，改动不影响其它设备。
+# 该字符串被六个设备共用（gl-ax1800 / nn6000-v2 / mr7350 / mr7500 / fap650 /
+# jdcloud_re-cs-02）；本仓库恒为单设备（jdcloud_re-cs-02）构建，整行替换不会波及其它设备。
 #
 # ★ 双 WAN 必须拆成两个独立接口：ucidef_set_interfaces_lan_wan 的 wan 参数若含
 #   空格会被当作 bridge 成员（读实现可知走的是 json_select_array "ports"），

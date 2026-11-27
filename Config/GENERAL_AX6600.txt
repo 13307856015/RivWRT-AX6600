@@ -7,11 +7,10 @@ CONFIG_PACKAGE_luci-app-partexp=y
 CONFIG_PACKAGE_luci-app-samba4=y
 #CONFIG_PACKAGE_luci-app-sqm=y
 #CONFIG_PACKAGE_sqm-scripts-nss=y
-CONFIG_PACKAGE_luci-app-wolplus=y
-CONFIG_PACKAGE_luci-app-sentinel=y
 CONFIG_PACKAGE_luci-app-arpbind=y
-CONFIG_PACKAGE_luci-app-firewall=n
-CONFIG_PACKAGE_luci-app-firewall4=y
+# luci feed 的防火墙界面已改名 luci-app-firewall（luci-app-firewall4 是死符号，
+# 留着会导致固件没有防火墙界面）
+CONFIG_PACKAGE_luci-app-firewall=y
 CONFIG_PACKAGE_firewall4=y
 
 CONFIG_PACKAGE_kmod-nf-ipt=n
@@ -98,7 +97,7 @@ CONFIG_PACKAGE_kmod-usb-storage=y
 CONFIG_PACKAGE_kmod-usb-storage-extras=y
 CONFIG_PACKAGE_kmod-usb-storage-uas=y
 CONFIG_PACKAGE_kmod-usb-uhci=n
-CONFIG_PACKAGE_kmod-usb-xhci=y
+# kmod-usb-xhci 在树内无定义；USB3 由 kmod-usb3 依赖的 kmod-usb-xhci-hcd 提供
 #不用 Docker / Podman → 可关
 CONFIG_PACKAGE_kmod-veth=n
 CONFIG_PACKAGE_kmod-wireguard=y
@@ -111,7 +110,6 @@ CONFIG_PACKAGE_autocore=y
 CONFIG_PACKAGE_perl=n
 CONFIG_PACKAGE_libopenssl=y
 CONFIG_PACKAGE_libopenssl-conf=y
-CONFIG_PACKAGE_iptasn=y
 # U 盘自动挂载
 CONFIG_PACKAGE_automount=y
 CONFIG_PACKAGE_blkid=y
@@ -147,13 +145,11 @@ CONFIG_PACKAGE_usb-modeswitch=y
 CONFIG_PACKAGE_usbmuxd=n
 CONFIG_PACKAGE_usbutils=y
 
-# 雅典娜 LED 点阵屏驱动及插件
+# 雅典娜 LED 点阵屏（athena-led-control 无定义，树内 luci-app-athena-led 自带核心）
 CONFIG_PACKAGE_luci-app-athena-led=y
-CONFIG_PACKAGE_athena-led-control=y
 
 # 建议开启自动挂载，方便识别 eMMC 分区
 CONFIG_PACKAGE_block-mount=y
-CONFIG_PACKAGE_luci-app-mountd=y
 
 # 补充分区扩容的必备工具
 CONFIG_PACKAGE_resize2fs=y
@@ -161,7 +157,6 @@ CONFIG_PACKAGE_tune2fs=y
 
 # 无线调节增强
 CONFIG_PACKAGE_iwinfo=y
-CONFIG_PACKAGE_luci-app-wireless-regdb=y
 #老优化，副作用大
 CONFIG_PACKAGE_skb_recycler=n
 

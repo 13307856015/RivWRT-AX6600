@@ -563,7 +563,12 @@ cat > "$UDIR/98-rivwrt-net-fix" <<'RIVWRT_NETFIX'
 # 不剔的话 br-lan 会带上一个不属于它的端口，且该口同时出现在两条上行里。
 for DEV in 0 1 2 3 4; do
 	NAME=$(uci -q get network.@device[$DEV].name)
-	[ "$NAME" = "br-lan" ] && uci set network.@device[$DEV].ports='lan1 lan3 lan4'
+	if [ "$NAME" = "br-lan" ]; then
+		# ports 是 list：uci set 会把它降级成字符串（netifd 靠 libuci 的空格拆分容忍，
+		# 但 LuCI 网桥页按 list 读取）。先删再 add_list 才是规范写法。
+		uci -q delete "network.@device[$DEV].ports"
+		for P in lan1 lan3 lan4; do uci add_list "network.@device[$DEV].ports=$P"; done
+	fi
 done
 
 # --- 2) 旧接口名迁移 wan → wan1（仅当 wan1 尚不存在时执行）---
@@ -615,66 +620,24 @@ fi
 
 uci commit network
 
-# --- 5) 修正 /etc/board.json 的端口信息（影响 LuCI 端口卡片与区域显示）---
-# 背景：LuCI 首页「端口状态」（luci-mod-status 的 view/status/include/29_ports.js）
-# 的端口列表来自 ubus `luci.getBuiltinEthernetPorts`，该接口对非 x86/ARM 平台
-# （qualcommax 属于此类）只从 /etc/board.json 读 `network.lan` 与 `network.wan`
-# 两个角色 —— 【wan2 不在其中，因此永远不显示】；而 board.json 在保留配置升级
-# 时被保留（preinit 的 82_config_generate 只在文件不存在时才重新生成），于是
-# 端口名还停留在旧值（含已不存在的 lan2、上行仍叫 wan）。
-#
-# 为什么这里改它是安全的：config_generate 第一件事就是
-#     [ -s /etc/config/network -a -s /etc/config/system ] && exit 0
-# 即 /etc/config/network 已存在时它直接退出，不再用 board.json 生成网络配置。
-# 本脚本跑在 uci-defaults 阶段，此时 network 配置已就绪，故改 board.json
-# 只影响 LuCI 显示，不会动到网络行为。
-#
-# 写法要点：角色划分要与 02_network 生成的形态一致 ——
-#   lan  用 ports 数组（br-lan 的多个成员）
-#   wan  用 device（单个上行）
-#   wan2 单独一个角色（第二条上行）
-# 三者互不重叠，配合上面给 luci 插件打的「遍历全部角色」补丁，端口卡片会列出
-# lan1 lan3 lan4 wan1 wan2 五个，正是 `ls /sys/class/net` 看到的全部网口。
-# ★ 不要把 wan2 塞进 wan.ports —— 那样它会既是 wan 的成员、又以独立角色出现，
-#   补丁生效后会在卡片里重复显示两次。
-BOARD_JSON=/etc/board.json
-if [ -f "$BOARD_JSON" ] && command -v ucode >/dev/null 2>&1; then
-	_bj_tmp="${BOARD_JSON}.new"
-	if ucode -e '
-		let fd = open("/etc/board.json", "r");
-		if (!fd) exit(1);
-		let b = json(fd);
-		fd.close();
-		b.network = b.network || {};
-		b.network.lan = { "protocol": "static", "ports": [ "lan1", "lan3", "lan4" ] };
-		b.network.wan = { "protocol": "dhcp", "device": "wan1" };
-		b.network.wan2 = { "protocol": "none", "device": "wan2" };
-		printf("%J", b);
-	' > "$_bj_tmp" 2>/dev/null && [ -s "$_bj_tmp" ]; then
-		# 落盘前校验：必须是合法 JSON，且三个角色都符合预期（防止半截写入把
-		# board.json 弄坏 —— 它还被 LuCI 的其它页面读取）。
-		if ucode -e '
-			let fd = open("/etc/board.json.new", "r");
-			if (!fd) exit(1);
-			let b = json(fd);
-			fd.close();
-			let l = b?.network?.lan?.ports,
-			    w = b?.network?.wan?.device,
-			    w2 = b?.network?.wan2?.device;
-			exit((type(l) == "array" && index(l, "lan1") != -1
-			      && w == "wan1" && w2 == "wan2") ? 0 : 1);
-		' 2>/dev/null; then
-			mv -f "$_bj_tmp" "$BOARD_JSON"
-			echo "RivWRT: board.json 端口信息已更新（lan=lan1,lan3,lan4 / wan=wan1 / wan2=wan2）"
-		else
-			rm -f "$_bj_tmp"
-			echo "RivWRT: WARNING - board.json 校验未通过，保持原样" >&2
-		fi
-	else
-		rm -f "$_bj_tmp"
-		echo "RivWRT: WARNING - board.json 重写失败，保持原样" >&2
+# （不再重写板级端口描述文件：新基座把 board.d 数据持久化在 /etc/board-base.json、
+# 每次启动复制到 tmpfs、且 sysupgrade 不保留它，所以升级后总是用编译期已打过
+# 补丁的 02_network 重新生成，端口形态已正确 —— lan.ports=[lan1,lan3,lan4] /
+# wan.device=wan1 / wan2.device=wan2。）
+
+# --- 6) 防火墙 wan zone：旧配置引用的接口名 wan → wan1 + wan2 ---
+# 保留配置升级时 /etc/config/firewall 被保留，旧版 wan zone 仍引用接口名 wan；
+# 第 2 步把接口改名成 wan1 后，若不迁移，这条上行既不上 NAT 也不受入站策略保护。
+# 注意 uci show 的值带单引号：section 声明行是 firewall.@zone[1]=zone（类型不带引号），
+# 选项值是 firewall.@zone[1].name='wan'（必带引号）。
+for Z in $(uci -q show firewall 2>/dev/null | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='wan'$/\1/p"); do
+	if uci -q get "firewall.$Z.network" 2>/dev/null | grep -qx 'wan'; then
+		uci -q del_list "firewall.$Z.network=wan"
+		uci -q add_list "firewall.$Z.network=wan1"
+		uci -q add_list "firewall.$Z.network=wan2"
 	fi
-fi
+done
+uci -q commit firewall
 RIVWRT_NETFIX
 chmod +x "$UDIR/98-rivwrt-net-fix"
 

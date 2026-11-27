@@ -68,20 +68,34 @@ apply_sed_to_matches "./feeds/luci/modules/luci-mod-status/" "10_system.js" "s/(
 # 故改为编译期直接生成正确 SSID，与运行时无关、必定生效。
 #
 # 设备频段布局（轴线实测）：radio1=2.4G / radio0=5G(ahb,IPQ6010内建) /
-# radio2=5G(QCN9074 PCIe)。模板中 band_name('2g'/'5g') 与 name('radioN') 均可用。
+# radio2=5G(QCN9074 PCIe)。模板中 band_name('2g'/'5g')、name('radioN') 与
+# phy.path（phy_path() 生成，见下）均可用。
+
+# SSID 注入的两层转义（顺序固定）：
+#   SSID_UC：ucode 字符串层 —— 值里的 \ 与 ' 会终止/破坏模板里的单引号字符串
+#   SSID_SED：sed 替换串层 —— \ & 会改变替换语义，# 是本脚本 sed 的分隔符
+# sed 写入文件时会把替换串层的转义（\# \& \\）还原，最终落盘的就是 SSID_UC
+# 形态，故命中断言按 SSID_UC 校验。
+SSID_UC=$(printf '%s' "$WRT_SSID" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
+SSID_SED=$(printf '%s' "$SSID_UC" | sed -e 's/[\\&]/\\&/g' -e 's/#/\\#/g')
 
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 if [ -f "$WIFI_UC" ]; then
-	# SSID：按频段分名（band_name='2g'；两个 5G 用 radio 编号区分）
-	sed -i "s#^set \${si}\.ssid=.*#set \${si}.ssid='\${defaults?.ssid || ((band_name == '2g') ? '$WRT_SSID-2.4G' : ((name == 'radio0') ? '$WRT_SSID-5.2G' : '$WRT_SSID-5.8G'))}'#" "$WIFI_UC"
+	# SSID：按频段分名。两个 5G 用 phy 路径区分而非 radio 编号：
+	# radio{idx} 的编号来自 mac80211.uc 对 board.wlan 的遍历顺序，取决于 AHB
+	# 与 PCIe 谁先注册；board.wlan[].path 由 wifi-detect.uc 的 phy_path() 生成
+	# —— 内置 AHB 设备以 platform/ 开头，PCIe 设备（QCN9074）路径含 pci 且不
+	# 带该前缀。按路径判定与编号无关。
+	# （三处替换串用 substr() 而非正则，避免在 sed 替换串里再引入反斜杠）
+	sed -i "s#^set \${si}\.ssid=.*#set \${si}.ssid='\${defaults?.ssid || ((band_name == '2g') ? '$SSID_SED-2.4G' : (substr(phy.path, 0, 9) == 'platform/' ? '$SSID_SED-5.2G' : '$SSID_SED-5.8G'))}'#" "$WIFI_UC"
 
 	# 信道与带宽：生成器默认 channel=auto、且 5G 强制 width<=80
 	# （源码：else if (width > 80) width = 80），无法表达 HE160。
-	# 故编译期按频段写死；init.d 运行时再兜底一次（双保险，避免时序问题）。
+	# 故编译期按频段写死。
 	# 取值依据：11/HT20（2.4G 非重叠）、44/HE160（5G-1 游戏，160MHz 主信道）、
 	#           149/HE80（5G-2 影音，非 DFS）。
-	sed -i "s#^set \${s}\.channel=.*#set \${s}.channel='\${((band_name == '2g') ? '11' : ((name == 'radio0') ? '44' : '149'))}'#" "$WIFI_UC"
-	sed -i "s#^set \${s}\.htmode=.*#set \${s}.htmode='\${((band_name == '2g') ? 'HT20' : ((name == 'radio0') ? 'HE160' : 'HE80'))}'#" "$WIFI_UC"
+	sed -i "s#^set \${s}\.channel=.*#set \${s}.channel='\${((band_name == '2g') ? '11' : (substr(phy.path, 0, 9) == 'platform/' ? '44' : '149'))}'#" "$WIFI_UC"
+	sed -i "s#^set \${s}\.htmode=.*#set \${s}.htmode='\${((band_name == '2g') ? 'HT20' : (substr(phy.path, 0, 9) == 'platform/' ? 'HE160' : 'HE80'))}'#" "$WIFI_UC"
 
 	# 国家码：生成器默认 'CN'（board.wlan.defaults 在本设备无定义 → 回落）。
 	# ★ 必须编译期设定：ath11k 对【运行时】切换国家码脆弱 —— 实测 dmesg 报
@@ -93,12 +107,27 @@ if [ -f "$WIFI_UC" ]; then
 	sed -i "s#^set \${s}\.country=.*#set \${s}.country='US'\nset \${s}.txpower='24'#" "$WIFI_UC"
 
 	# 加密：生成器默认 psk2+ccmp + 密码 12345678，改为开放。
-	# ★ 必须编译期设定 —— 此前只靠 init.d 设 encryption=none，一旦 init.d
-	#   失败（时序/marker 等），WiFi 会带默认密码 12345678 而非开放。
+	# ★ 必须编译期设定 —— 只靠 init.d 会因时序问题失效，且升级场景绝不能
+	#   覆盖用户改过的名称与密码（见下方无线看护 init.d）。
 	sed -i "s#^set \${si}\.encryption=.*#set \${si}.encryption='none'#" "$WIFI_UC"
 	sed -i "s#^set \${si}\.key=.*#set \${si}.key=''#" "$WIFI_UC"
 
+	# —— 命中断言：上游模板一变，sed 静默不命中会导致三频 SSID 回退、加密回退
+	# 默认密码，编译零告警 —— 任一不满足即报错终止。
+	grep -qF "substr(phy.path, 0, 9) == 'platform/' ? '$SSID_UC-5.2G' : '$SSID_UC-5.8G'" "$WIFI_UC" || { echo "RivWRT: ERROR - SSID 注入未命中（模板变了？）" >&2; exit 1; }
+	grep -qF "substr(phy.path, 0, 9) == 'platform/' ? '44' : '149'" "$WIFI_UC" || { echo "RivWRT: ERROR - channel 注入未命中" >&2; exit 1; }
+	grep -qF "substr(phy.path, 0, 9) == 'platform/' ? 'HE160' : 'HE80'" "$WIFI_UC" || { echo "RivWRT: ERROR - htmode 注入未命中" >&2; exit 1; }
+	grep -qF "set \${s}.country='US'" "$WIFI_UC" || { echo "RivWRT: ERROR - country 注入未命中" >&2; exit 1; }
+	grep -qF "set \${s}.txpower='24'" "$WIFI_UC" || { echo "RivWRT: ERROR - txpower 注入未命中" >&2; exit 1; }
+	grep -qF "set \${si}.encryption='none'" "$WIFI_UC" || { echo "RivWRT: ERROR - encryption 注入未命中" >&2; exit 1; }
+	grep -qF "set \${si}.key=''" "$WIFI_UC" || { echo "RivWRT: ERROR - key 注入未命中" >&2; exit 1; }
+	# 模板仍提供 phy.path 字段（上游删除该字段时路径判定会失效）
+	grep -qF "if (!phy.path)" "$WIFI_UC" || { echo "RivWRT: ERROR - 模板缺少 phy.path 判定" >&2; exit 1; }
+
 	echo "RivWRT: per-band SSID + channel + htmode + country + txpower + encryption injected"
+else
+	echo "RivWRT: ERROR - 未找到 $WIFI_UC" >&2
+	exit 1
 fi
 
 # -------------------------------------------------------
@@ -1565,95 +1594,81 @@ EOF
 chmod +x $PKGDIR/root/usr/libexec/rivwrt/nss-status
 
 # -------------------------------------------------------
-# RivWRT：无线三频固化 init.d 脚本
-# 生成到 base-files 的 init.d + rc.d 链接（固件层启用，首启自动执行一次）
+# RivWRT：无线看护 init.d 脚本
+# 生成到 base-files 的 init.d + rc.d 链接（固件层启用，每次开机执行）
 # 硬件拓扑：radio0(5G ahb) / radio1(2.4G ahb) / radio2(QCN9074 PCIe 5G)
 # 频段分配：radio0=5G-1 游戏(44/HE160)、radio1=2.4G(11/HT20)、radio2=5G-2 影音(149/HE80)
-# 法规：US / 24dBm（ones20250 推荐）
+# 法规：US / 24dBm（ones20250 推荐）—— 出厂默认值由编译期注入保证，本脚本只负责把
+# 没起来的 AP 拉起来，不写任何用户可见参数。
+# 已知边界：两个 radio 配了同名 SSID 时，radio_ready 可能借助另一个 radio 的接口
+# 判定为就绪，后果是漏救而非误重启（出厂三频 SSID 互不相同，不主动处理）。
 # -------------------------------------------------------
 
 mkdir -p "./package/base-files/files/etc/init.d" "./package/base-files/files/etc/rc.d"
 WIFI_INIT="./package/base-files/files/etc/init.d/rivwrt-wifi"
 cat > "$WIFI_INIT" <<'RIVWRT_WIFI'
 #!/bin/sh /etc/rc.common
-# RivWRT 无线兜底：参数比对 + 失效 radio 的【串行】重启 + 兜底重启一次
+# RivWRT 无线看护：开机后把没起来的 AP 拉起来。
 #
-# ── 参数比对 ──
-# 编译期已在 mac80211.uc 注入 ssid/channel/htmode/country/txpower/encryption，
-# 全新刷机（sysupgrade -n）时比对后无改动、不触发任何重启。
-# 价值在【保留旧配置升级】：旧固件可能残留 SSID=OWRT、加密 psk2、
-# 或非法 htmode（曾误写 HT160 —— 不在合法枚举内，致 5G radio 起不来）。
+# 只做一件事 —— 检测 + 串行重启 + 兜底重启。不修改任何用户可见参数：
+# SSID / 加密 / 信道 / 带宽 / 功率 / disabled 全部尊重用户配置。
+# 出厂默认值由编译期对 mac80211.uc 的注入保证，全新刷机即为正确值；
+# 保留配置升级时用户自己改的名称与密码必须原样保留（本脚本每次开机都会跑，
+# 而 /etc 下的标记文件不在 sysupgrade 保留列表里，靠"只跑一次"的标记来
+# 保护用户参数是不可靠的）。
 #
-# ★ 刻意不设置 country：ath11k 对运行时国家码热切换脆弱，实测触发
-#   cfg80211 WARNING (net/wireless/reg.c:4035 reg_get_max_bandwidth)
-#   与 ath11k_pci: failed to perform regd update : -22。
+# 背景：实测首启时 2.4G 正常、两个 5G 起不来，重启一次即恢复。原因是 ath11k 的
+# phy 级 regd 更新走 workqueue，三个 radio 并发启动时相互竞争，个别 phy 的 regd
+# 未生效（hostapd: Frequency 5180/5745 is not allowed），对应 AP 接口起不来。
 #
-# ── 失效 radio 的串行重启 ──
-# 实测现象：全新刷机后 2.4G 正常、两个 5G 起不来；重启一次即恢复。
-# 根因：ath11k 的 phy 级 regd 更新走 workqueue，且【三个 radio 并发启动】时
-# 相互竞争，部分 phy 更新失败（日志实证 hostapd: Frequency 5180/5745 is not
-# allowed —— 即该 phy 的 regd 未生效、落到最严格域），对应 radio 起不来。
-#
-# ★ 关键：不可用 `wifi reload` 去"重试"—— 读 /sbin/wifi 源码可知
-#   wifi_reload() 忽略设备参数，执行的是 `ubus call network reload`（全量），
-#   会把三个 radio 一起重启，再次制造三路并发竞争（反而加剧问题）。
+# ★ 不能用 `wifi reload` 重试：/sbin/wifi 的 wifi_reload() 忽略设备参数，
+#   执行的是 `ubus call network reload`（全量），会再次制造三路并发竞争。
 #   必须用 `ubus call network.wireless {down,up} {"device":"radioN"}` 逐个来。
+# ★ 不能用 `wifi isup <radio>` 判就绪：它只看 radio 的 up 字段，radio 起来了但
+#   hostapd 没把 AP 拉起来时同样返回成功。这里看 AP 接口是否真的在广播该 SSID。
+# ★ 取 radio → iface 的对应关系要用 config_foreach，不要解析 `uci show` 的文本：
+#   uci show 的选项值必带单引号（device='radio0'），按 device=radio0 匹配永远不中。
 START=99
-# ★ marker 名带版本号，本身就是"迁移版本"：每次改动无线固化逻辑就 bump 一次，
-#   让已刷机的设备在下次启动时重跑一遍（否则旧的 marker 会让新逻辑永不执行）。
-#   v1 → v2：补上 disabled 清理（见 start() 第 0 步）。
-#   v2 → v3：就绪判定从 radio 状态改为 AP 接口实际状态（wifi isup 会误判成功，
-#            导致 5G 起不来时脚本毫无动作 —— 真机实测确认）。
-MARKER=/etc/.rivwrt-wifi-v3
 REBOOT_GUARD=/etc/.rivwrt-wifi-rebooted
+GRACE_POLLS=20	# 宽限轮询 ×2s：先给 AP 自然启动的时间，超时仍未就绪才重启
+READY_POLLS=15	# 单个 radio 重启后的等待 ×2s
 
-# 逐 radio 的 upsert（不触发 netifd 全量 reload）
+. /lib/functions.sh
+
 rw_updown() {
 	ubus call network.wireless "$1" "{\"device\":\"$2\"}" >/dev/null 2>&1
 }
 
-# 列出参与 AP 的 radio（跳过 disabled）
-list_radios() {
-	for r in $(uci -q show wireless | sed -n 's/^wireless\.\(radio[0-9]*\)=wifi-device$/\1/p'); do
-		[ "$(uci -q get wireless.$r.disabled)" = "1" ] || echo "$r"
-	done
+_radio_cb() {		# $1=section：列出启用的 radio
+	[ "$(config_get "$1" disabled)" = "1" ] || echo "$1"
+}
+enabled_radios() {
+	config_load wireless
+	config_foreach _radio_cb wifi-device
 }
 
-# ── 无线就绪判定 ──
-# ★ 不能用 `wifi isup <radio>`。读 /sbin/wifi 源码可知 wifi_isup() 只检查
-#   radio 的 up 字段：
-#       json_get_var up up ; [ $up -eq 0 ] && return 1
-#   而真机实测（2026-09-15）三个 radio 全是 up:true，其 AP 接口却是
-#   phy0-ap0 DOWN / phy1-ap0 UP / phy2-ap0 DOWN —— radio 起来了但 hostapd 没把
-#   AP 拉起来（ath11k regd 未生效）。此时 wifi isup 返回【成功】→ 本脚本误判
-#   "一切就绪"→ 不重试、直接落 marker，两个 5G 永远不再尝试。
-#   这就是"5G 一直起不来而脚本毫无动作"的直接原因。
-#
-# 改为判定【AP 接口本身是否真的在广播】：
-#   在该 radio 的 SSID 下找一个已配置该 SSID 的 phy*-ap* 接口。
-#   hostapd 成功配置后 /sys/class/net 才有该接口、且 `iw dev` 才显示 ssid；
-#   起不来时要么接口不存在，要么存在但没有 ssid。
-#
-# 为什么用 SSID 匹配而不是 ubus/jsonfilter 取接口名：后者要依赖 jsonfilter 的
-#   表达式语法（@.radioN.interfaces[*].ifname），而该语法我无法离线验证；
-#   一旦写错会拿到空列表 → 所有 radio 被判"未就绪"→ 反复重启无线。
-#   三个频段 SSID 互不相同（WANT_SSID 已保证），用 SSID 匹配同样精确且零依赖。
-#   接口来源用 /sys/class/net 而非 `ls`，避免依赖 busybox 的 ls applet。
-
-# 该 radio 对应的 iface section
-radio_iface_section() {
-	uci -q show wireless 2>/dev/null | \
-		sed -n "s/^wireless\.\([a-z_0-9]*\)\.device=$1$/\1/p" | head -1
+_iface_cb() {		# $1=section $2=radio：输出该 radio 下启用的 AP 的 SSID（一行一个）
+	[ "$(config_get "$1" device)" = "$2" ] || return 0
+	local M
+	M=$(config_get "$1" mode)
+	[ -n "$M" ] || M=ap
+	[ "$M" = "ap" ] || return 0
+	[ "$(config_get "$1" disabled)" = "1" ] && return 0
+	config_get "$1" ssid
+}
+radio_ap_ssids() {	# $1=radio
+	config_load wireless
+	config_foreach _iface_cb wifi-iface "$1"
 }
 
-# 是否存在一个正在广播 $1(SSID) 的 AP 接口
+# 是否存在一个正在广播 $1 的 AP 接口。用 awk 整行比较而非 grep 正则：
+# SSID 里的 "."（如 RivWRT-5.2G）在正则里匹配任意字符，会误判。
 ssid_on_air() {
 	[ -n "$1" ] || return 1
-	for _ifn in $(ls /sys/class/net 2>/dev/null | grep -E '^phy[0-9]+-ap[0-9]+$'); do
-		# 用 awk 精确比较而非 grep 正则：SSID 里含 "."（如 RivWRT-5.2G），
-		# 在正则中 "." 匹配任意字符，会把 RivWRT-512G 之类误判为同一个。
-		# awk 里把 "ssid " 前缀剥掉后整行比较，SSID 含空格也能正确比对。
-		iw dev "$_ifn" info 2>/dev/null | awk -v s="$1" '
+	local _ifn
+	for _ifn in /sys/class/net/phy*-ap*; do
+		[ -e "$_ifn" ] || continue
+		iw dev "${_ifn##*/}" info 2>/dev/null | awk -v s="$1" '
 			$1 == "ssid" {
 				sub(/^[[:space:]]*ssid[[:space:]]+/, "")
 				if ($0 == s) found = 1
@@ -1664,135 +1679,85 @@ ssid_on_air() {
 	return 1
 }
 
-radio_ready() {		# $1=radio：其 AP 是否真的在广播
-	local _sec _ssid
-	_sec=$(radio_iface_section "$1")
-	[ -n "$_sec" ] || return 0	# 没有对应 iface（非 AP 用途）→ 不干预
-	_ssid=$(uci -q get wireless."$_sec".ssid)
-	[ -n "$_ssid" ] || return 1
-	ssid_on_air "$_ssid"
+radio_ready() {		# $1=radio：其所有启用的 AP 都在广播
+	local _ssids
+	_ssids=$(radio_ap_ssids "$1")
+	[ -n "$_ssids" ] || return 0	# 该 radio 没有启用的 AP → 不干预
+	echo "$_ssids" | while IFS= read -r _s; do
+		ssid_on_air "$_s" || exit 1
+	done
 }
 
-start() {
-	[ -f "$MARKER" ] && return 0
+unready_list() {	# 输出未就绪的 radio
+	local _r _u=""
+	for _r in $(enabled_radios); do
+		radio_ready "$_r" || _u="$_u $_r"
+	done
+	echo "${_u# }"
+}
 
+run() {
 	# 等配置就绪（/etc/config/wireless 由 netifd 首启生成）
 	i=0
 	while [ $i -lt 90 ]; do
-		[ -n "$(uci -q get wireless.radio0.band)" ] && break
+		uci -q show wireless 2>/dev/null | grep -q '=wifi-device$' && break
 		[ $i -eq 20 ] && wifi config >/dev/null 2>&1
 		i=$((i+1)); sleep 2
 	done
-	[ -n "$(uci -q get wireless.radio0.band)" ] || return 1
+	uci -q show wireless 2>/dev/null | grep -q '=wifi-device$' || {
+		logger -t rivwrt-wifi "无线配置未就绪，退出"; return 1; }
 
-	# 等 ubus 无线服务可查询
 	i=0
 	while [ $i -lt 30 ]; do
 		ubus call network.wireless status >/dev/null 2>&1 && break
 		i=$((i+1)); sleep 2
 	done
 
-	# ── 0) 清掉 disabled（radio 与 iface 两层）──
-	# ★ 必要性：本脚本的 list_radios() 会跳过 disabled 的 radio，于是被禁用的
-	#   radio 对【整个流程】不可见 —— 参数不设、不重启、最终"全部就绪"复核也
-	#   跳过它，脚本会认为一切正常并落下 marker。实测反馈"无线两个 5G 默认
-	#   已禁用"正是此情形：radio 层 disabled=1（多来自早期固件 5G 起不来时
-	#   的遗留配置），而 mac80211.uc 只在 iface 层注入 disabled=0，radio 层不管。
-	#   必须在参数比对之前做，后续步骤才能看见这些 radio。
-	#   仅首启执行一次（受 marker 保护），用户之后的手动调整不会被覆盖。
-	CHANGED=0
-	DISABLED_FIXED=""
-	for SEC in $(uci -q show wireless | sed -n 's/^wireless\.\([a-z_0-9]*\)=wifi-[a-z]*$/\1/p'); do
-		[ "$(uci -q get wireless.$SEC.disabled)" = "1" ] || continue
-		uci -q set wireless.$SEC.disabled='0'
-		DISABLED_FIXED="$DISABLED_FIXED $SEC"
-		CHANGED=1
-	done
-	[ -n "$DISABLED_FIXED" ] && logger -t rivwrt-wifi "已重新启用被禁用的无线段:$DISABLED_FIXED"
-
-	# ── 参数比对（仅不符才改）──
-	for RADIO in $(list_radios); do
-		BAND=$(uci -q get wireless.$RADIO.band)
-		IFACE=$(uci -q show wireless | sed -n "s/^wireless\.\([a-z_0-9]*\)\.device=$RADIO$/\1/p" | head -1)
-		[ -n "$IFACE" ] || continue
-
-		case "$BAND" in
-			2g)
-				WANT_SSID='__SSID__-2.4G'; WANT_CH='11'; WANT_HT='HT20'
-				;;
-			5g)
-				case "$RADIO" in
-					radio0) WANT_SSID='__SSID__-5.2G'; WANT_CH='44';  WANT_HT='HE160' ;;
-					*)      WANT_SSID='__SSID__-5.8G'; WANT_CH='149'; WANT_HT='HE80'  ;;
-				esac
-				;;
-			*)
-				continue
-				;;
-		esac
-
-		[ "$(uci -q get wireless.$RADIO.channel)" = "$WANT_CH" ] || {
-			uci -q set wireless.$RADIO.channel="$WANT_CH"; CHANGED=1; }
-		[ "$(uci -q get wireless.$RADIO.htmode)" = "$WANT_HT" ] || {
-			uci -q set wireless.$RADIO.htmode="$WANT_HT"; CHANGED=1; }
-		[ "$(uci -q get wireless.$RADIO.txpower)" = '24' ] || {
-			uci -q set wireless.$RADIO.txpower='24'; CHANGED=1; }
-		[ "$(uci -q get wireless.$IFACE.ssid)" = "$WANT_SSID" ] || {
-			uci -q set wireless.$IFACE.ssid="$WANT_SSID"; CHANGED=1; }
-		[ "$(uci -q get wireless.$IFACE.encryption)" = 'none' ] || {
-			uci -q set wireless.$IFACE.encryption='none'
-			uci -q delete wireless.$IFACE.key 2>/dev/null
-			CHANGED=1; }
-	done
-	[ "$CHANGED" = "1" ] && uci commit wireless
-
-	# ── 找出未起来的 radio（按 AP 接口实际状态判定，见 radio_ready 注释）──
+	# 宽限：全部就绪则提前结束
 	NEED=""
-	for RADIO in $(list_radios); do
-		radio_ready "$RADIO" || NEED="$NEED $RADIO"
+	i=0
+	while [ $i -lt $GRACE_POLLS ]; do
+		NEED=$(unready_list)
+		[ -z "$NEED" ] && break
+		i=$((i+1)); sleep 2
 	done
+	[ -z "$NEED" ] && { rm -f "$REBOOT_GUARD"; logger -t rivwrt-wifi "无线全部就绪"; return 0; }
 
-	# ── 串行重启（一次一个），避免并发 regd 更新竞争 ──
-	if [ -n "$NEED" ]; then
-		logger -t rivwrt-wifi "以下 radio 未就绪，开始串行重启:$NEED"
-		for RADIO in $NEED; do
-			rw_updown down "$RADIO"
-			sleep 3
-			rw_updown up "$RADIO"
-			i=0
-			while [ $i -lt 10 ]; do
-				radio_ready "$RADIO" && break
-				i=$((i+1)); sleep 2
-			done
-			radio_ready "$RADIO" || logger -t rivwrt-wifi "重启后 $RADIO 仍未就绪" 
+	# 串行重启（一次一个），避免并发 regd 更新竞争
+	logger -t rivwrt-wifi "以下 radio 未就绪，开始串行重启:$NEED"
+	for R in $NEED; do
+		rw_updown down "$R"
+		sleep 3
+		rw_updown up "$R"
+		i=0
+		while [ $i -lt $READY_POLLS ]; do
+			radio_ready "$R" && break
+			i=$((i+1)); sleep 2
 		done
-	fi
-
-	# ── 复核：全好则落标记；仍有失败则兜底重启一次 ──
-	STILL=""
-	for RADIO in $(list_radios); do
-		radio_ready "$RADIO" || STILL="$STILL $RADIO"
 	done
-	[ -n "$NEED" ] && logger -t rivwrt-wifi "无线就绪复核：未就绪=[${STILL# }]" 
 
+	# 复核：全好则清 guard；仍有失败则兜底重启一次（guard 防循环）
+	STILL=$(unready_list)
 	if [ -z "$STILL" ]; then
 		rm -f "$REBOOT_GUARD"
-		touch "$MARKER"
+		logger -t rivwrt-wifi "串行重启后无线全部就绪"
+	elif [ ! -f "$REBOOT_GUARD" ]; then
+		touch "$REBOOT_GUARD"
+		logger -t rivwrt-wifi "串行重启后仍未就绪:$STILL，兜底重启一次"
+		sync
+		reboot
 	else
-		if [ ! -f "$REBOOT_GUARD" ]; then
-			# 兜底：实测重启一次即可恢复。guard 文件防止无限重启循环。
-			touch "$REBOOT_GUARD"
-			logger -t rivwrt-wifi "串行重启后仍未就绪:$STILL，按兜底策略重启一次"
-			sleep 5
-			sync
-			reboot
-		else
-			logger -t rivwrt-wifi "仍未就绪:$STILL（兜底重启已用过，不再重启以免循环）"
-		fi
+		logger -t rivwrt-wifi "仍未就绪:$STILL（兜底重启已用过，不再重启以免循环）"
 	fi
 }
+
+start() {
+	# 清理旧版本遗留的"只跑一次"标记（本脚本不再使用）
+	rm -f /etc/.rivwrt-wifi-v3
+	# 后台执行：最长可能等待数分钟，不能阻塞开机
+	( run ) >/dev/null 2>&1 &
+}
 RIVWRT_WIFI
-sed -i "s/__SSID__/$WRT_SSID/g" "$WIFI_INIT"   # heredoc 引号形式，此处展开 SSID
 chmod +x "$WIFI_INIT"
 
 # rc.d 启动链接（固件层启用，否则首启不会执行）

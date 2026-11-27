@@ -239,7 +239,7 @@ echo "───────── 场景 D：wan6（IPv6 上行，修平台 991 
 # D1：wan6 不存在 → 建完整
 cat > "$CFG" <<'EOF'
 network.wan1=interface
-network.wan1.device=wan1
+network.wan1.device=T:wan1
 EOF
 run
 ck "D1 无 wan6 时创建 device=wan1" "$(uci -q get network.wan6.device)" "wan1"

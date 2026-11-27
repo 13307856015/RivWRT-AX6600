@@ -1878,19 +1878,21 @@ cat > "$NSSSTAT_INIT" <<'RIVWRT_NSSSTAT'
 #!/bin/sh /etc/rc.common
 START=25
 start() {
-	# 等 NSS 驱动建好 debugfs 节点（最多 60s）
+	# 等 NSS 驱动建好 debugfs 节点（最多 30s；驱动由 kmodloader 在 S10 加载，正常首轮即就绪）
 	# 同 nss-status：不用 mountpoint（busybox 默认不编译该 applet），
 	# 改为「文件可读就跳过，否则尝试挂载」——已挂载时 mount 返回 EBUSY，无害。
 	i=0
-	while [ $i -lt 30 ]; do
+	while [ $i -lt 15 ]; do
 		[ -r /sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi ] && break
 		mount -t debugfs none /sys/kernel/debug 2>/dev/null
 		i=$((i+1)); sleep 2
 	done
-	F=/sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
-	[ -f "$F" ] || return 0
-	# 只放开这一个只读统计文件；debugfs 其余保持原权限
-	chmod 644 "$F" 2>/dev/null
+	D=/sys/kernel/debug/qca-nss-drv/stats
+	[ -f "$D/cpu_load_ubi" ] || return 0
+	# 只放开采集路径上的三层目录与这一个只读统计文件（nobody 需能穿越目录才读到叶子）；
+	# debugfs 其余保持原权限
+	chmod 755 /sys/kernel/debug /sys/kernel/debug/qca-nss-drv "$D" 2>/dev/null
+	chmod 644 "$D/cpu_load_ubi" 2>/dev/null
 }
 RIVWRT_NSSSTAT
 chmod +x "$NSSSTAT_INIT"
@@ -1922,16 +1924,23 @@ cat > "$NSSCOLLECT" <<'RIVWRT_NSSCOLLECT'
 #   ① 取 $2 而非行内首个百分比 —— 首个是 Min（瞬时最低），Avg 才代表负载；
 #   ② 按 "Core N:" 定位而非上游 sbin/cpuusage 的 "NR==6" 硬编码行号 ——
 #      行数一变（如多核、表头增减）硬编码即取空。
-# 单核设备仅有 Core 0（AX6600=IPQ6010）。
+# IPQ6010 是四核 A53，但该统计文件只报告 Core 0；awk 按 `Core N:` 逐核输出，
+# 多核同样适用。
 F=/sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
 INTERVAL="${COLLECTD_INTERVAL:-30}"
 case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=30 ;; esac
+# collectd exec 协议要求每行：PUTVAL <host>/<plugin>/<type>-<instance> interval=<秒> <时间>:<值>
+# （collectd src/exec.c parse_line()：非 PUTVAL/PUTNOTIF 开头的行直接丢弃）。
+# 标识符里的 host 决定 RRD 落盘目录 /tmp/rrd/<host>/nss-load/，取本机主机名，
+# 与 statistics 其它图保持一致；N: 表示"使用当前时间"。
+HOST=$(cat /proc/sys/kernel/hostname 2>/dev/null)
+case "$HOST" in ''|*[!a-zA-Z0-9-]*) HOST=localhost ;; esac
 
 while :; do
 	if [ -r "$F" ]; then
-		awk '
+		awk -v host="$HOST" -v iv="$INTERVAL" '
 			/^Core [0-9]+:/ { core = $2; sub(":", "", core); has_core = 1; next }
-			has_core && /%/ { gsub("%", "", $2); print "RivWRT/nss-load/gauge-core" core " N:" $2; has_core = 0 }
+			has_core && /%/ { gsub("%", "", $2); print "PUTVAL " host "/nss-load/gauge-core" core " interval=" iv " N:" $2; has_core = 0 }
 		' "$F"
 	fi
 	sleep "$INTERVAL"

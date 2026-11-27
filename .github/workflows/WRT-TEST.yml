@@ -13,11 +13,11 @@ on:
         options:
           - IPQ60XX-WIFI-YES
       SOURCE:
-        default: 'PurpleRed-River/immortalwrt'
+        default: 'VIKINGYFY/immortalwrt'
         required: true
         type: choice
         options:
-          - PurpleRed-River/immortalwrt
+          - VIKINGYFY/immortalwrt
           - immortalwrt/immortalwrt
           - LiBwrt/openwrt-6.x
           - qosmio/openwrt-ipq

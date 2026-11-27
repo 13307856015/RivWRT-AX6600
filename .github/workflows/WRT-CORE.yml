@@ -70,7 +70,7 @@ env:
 jobs:
   core:
     name: ${{inputs.WRT_SOURCE}}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       cache_prefix: ${{steps.initialize-cache.outputs.cache_prefix}}
       cache_key: ${{steps.initialize-cache.outputs.cache_key}}
@@ -110,7 +110,7 @@ jobs:
           esac
           echo "WRT_PROFILE=$WRT_PROFILE_UPPER" >> $GITHUB_ENV
           if [[ "$WRT_PROFILE_UPPER" == "RIVWRT" ]]; then
-            echo "WRT_PROFILE_DESC=RivWRT 定制版：基于 $WRT_SOURCE 基座，集成 aurora 主题、Athena LED 点阵屏控制、bandix-plus 流量统计（eBPF 旁路观察）、daede（dae eBPF 透明代理）、Podman 容器环境与 wolplus 网络唤醒；直连流量满血 NSS 硬件加速，代理流量由 dae 内核态接管" >> $GITHUB_ENV
+            echo "WRT_PROFILE_DESC=RivWRT 定制版：基于 $WRT_SOURCE 基座，集成 aurora 主题、Athena LED 点阵屏控制、bandix-plus 流量统计（eBPF 旁路观察）、daede（dae eBPF 透明代理）、Podman 容器环境与 wolultra 网络唤醒；直连流量满血 NSS 硬件加速，代理流量由 dae 内核态接管" >> $GITHUB_ENV
           else
             echo "WRT_PROFILE_DESC=纯净版，轻量稳定，仅含基础网络与常用管理插件，扩展插件按需自行安装" >> $GITHUB_ENV
           fi
@@ -237,8 +237,12 @@ jobs:
           fi
 
           $GITHUB_WORKSPACE/Scripts/Settings.sh
+          # 快照 Settings.sh 产出的意图配置，供 defconfig 后校验（kconfig 静默丢符号的兜底）
+          cp .config .config.seed
 
-          make defconfig -j$(nproc) && make clean -j$(nproc)
+          make defconfig -j$(nproc)
+          $GITHUB_WORKSPACE/Scripts/verify-key-configs.sh
+          make clean -j$(nproc)
 
       - name: Download Packages
         if: env.WRT_TEST != 'true'
@@ -415,7 +419,7 @@ jobs:
     name: Roll cache generations
     needs: core
     if: inputs.WRT_TEST != 'true' && needs.core.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     concurrency:
       group: wrt-cache-rollover-${{github.ref}}-${{needs.core.outputs.cache_prefix}}
       cancel-in-progress: false

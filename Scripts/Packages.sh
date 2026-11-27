@@ -62,6 +62,8 @@ UPDATE_PACKAGE() {
 
 	# 克隆 GitHub 仓库
 	git clone --depth=1 --single-branch --branch "$PKG_BRANCH" "https://github.com/$PKG_REPO.git"
+	# 克隆失败必须拦下：目录缺失会让后续提取静默跳过 → defconfig 丢符号（编译照样成功、固件缺包）
+	[ -d "$REPO_NAME" ] || { echo "ERROR: clone failed: $PKG_REPO ($PKG_BRANCH)" >&2; exit 1; }
 
 	local PKG_COMMIT
 	PKG_COMMIT=$(git -C "$REPO_NAME" rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -77,11 +79,24 @@ UPDATE_PACKAGE() {
 		if [[ "$PKG_EXACT" == "1" ]]; then
 			# 按精确名提取仓库内的子目录包
 			for NAME in "${PKG_LIST[@]}"; do
-				[ -d "./.extract-tmp/$NAME" ] && cp -rf "./.extract-tmp/$NAME" ./ || true
+				if [ -d "./.extract-tmp/$NAME" ]; then
+					cp -rf "./.extract-tmp/$NAME" ./
+				else
+					echo "ERROR: package '$NAME' not found in $PKG_REPO ($PKG_BRANCH)" >&2
+					rm -rf "./.extract-tmp"
+					exit 1
+				fi
 			done
 		else
-			# 按包名通配提取子目录包
-			find "./.extract-tmp"/*/ -maxdepth 3 -type d -iname "*$PKG_NAME*" -prune -exec cp -rf {} ./ \;
+			# 按包名通配提取子目录包（先把命中收进变量：find 空命中时 cp 不执行、错误被静默）
+			local EXTRACTED
+			EXTRACTED=$(find "./.extract-tmp"/*/ -maxdepth 3 -type d -iname "*$PKG_NAME*" -prune -print 2>/dev/null)
+			if [ -z "$EXTRACTED" ]; then
+				echo "ERROR: no directory matching '$PKG_NAME' in $PKG_REPO ($PKG_BRANCH)" >&2
+				rm -rf "./.extract-tmp"
+				exit 1
+			fi
+			echo "$EXTRACTED" | while IFS= read -r D; do cp -rf "$D" ./; done
 		fi
 		rm -rf "./.extract-tmp"
 	elif [[ "$PKG_SPECIAL" == "name" ]]; then

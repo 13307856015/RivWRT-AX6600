@@ -18,7 +18,7 @@ permissions:
 #CI任务
 jobs:
   pkg-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Projects
         uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
 
       - name: Clone Code
         run: |
-          git clone --depth=1 --single-branch --branch main https://github.com/PurpleRed-River/immortalwrt.git ./wrt/
+          git clone --depth=1 --single-branch --branch main https://github.com/VIKINGYFY/immortalwrt.git ./wrt/
           cd ./wrt/
           # 移除国内镜像源（runner 直连官方源更快更稳）
           PROJECT_MIRRORS_FILE="./scripts/projectsmirrors.json"
@@ -70,6 +70,7 @@ jobs:
               $GITHUB_WORKSPACE/Config/GENERAL_AX6600.txt \
               $GITHUB_WORKSPACE/Config/GENERAL_AX6600_RIVWRT.txt >> .config
           $GITHUB_WORKSPACE/Scripts/Settings.sh
+          cp .config .config.seed
           make defconfig -j$(nproc)
 
       - name: Verify Key Configs
@@ -78,24 +79,7 @@ jobs:
           echo "=== clang 版本（需 >=12）==="
           clang --version | head -1
           echo "=== 关键 config 符号检查 ==="
-          FAILED=0
-          for KEY in CONFIG_DEVEL CONFIG_BPF_TOOLCHAIN_HOST CONFIG_PACKAGE_dae CONFIG_PACKAGE_daed \
-                     CONFIG_PACKAGE_luci-app-daede CONFIG_PACKAGE_vmlinux-btf \
-                     CONFIG_PACKAGE_bandix-plus CONFIG_PACKAGE_luci-app-bandix-plus \
-                     CONFIG_PACKAGE_luci-app-athena-led CONFIG_PACKAGE_luci-theme-aurora \
-                     CONFIG_PACKAGE_luci-app-partexp CONFIG_PACKAGE_luci-app-wolultra \
-                     CONFIG_PACKAGE_podman CONFIG_PACKAGE_kmod-qca-nss-ecm; do
-            if grep -q "^$KEY=y" .config; then
-              echo "OK   $KEY=y"
-            else
-              echo "MISS $KEY （未收录！依赖不满足或包不存在）"
-              FAILED=1
-            fi
-          done
-          if [ "$FAILED" = "1" ]; then
-            echo "::error::关键 config 符号缺失，先修配置再编译"
-            exit 1
-          fi
+          $GITHUB_WORKSPACE/Scripts/verify-key-configs.sh
 
       - name: Build Tools and Toolchain
         run: |

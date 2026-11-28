@@ -319,6 +319,23 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
 - 两条 workflow（WRT-CORE / WRT-PKG-TEST）编译步骤增加失败诊断探针：并发编译
   失败时先落盘 df/free/du/dmesg 再降 `-j1 V=s` 重试，杜绝重试掩盖真因。
 
+### QCA-ALL 第二轮：glib2 缺 libffi 提供者
+
+- 现象：`Package glib2-gobject is missing dependencies for the following
+  libraries: libffi.so.8`，`-j1 V=s` 重试同点复现（诊断探针实证磁盘 45G 可用、
+  内存充足，排除环境因素）。
+- 根因：glib2（feeds/packages，2.88.1）的 glib2-gobject DEPENDS `+libffi`，但
+  编译基座 VIKINGYFY/immortalwrt@main **全树没有 libffi 包**（git trees 全量
+  搜索零命中；immortalwrt 官方与 openwrt 主树均有此包）→ 符号被 defconfig
+  静默丢弃 → libffi 从未编译（日志实证无排程）→ 打包时 libffi.so.8 无提供者。
+  verify-key-configs 只校验 seed 显式 =y 声明，依赖自动选入的符号不在监控范围，
+  故此前未拦截。
+- 修复：本仓库新增 `Scripts/pkg-override/libffi/`（openwrt/openwrt main 的
+  package/libs/libffi 逐字拷贝：Makefile + 22 个架构补丁）；Settings.sh 注入段
+  仅当编译树无 libffi 时拷入 `./package/libs/libffi/`（将来基座恢复该包自动
+  让位，避免 scan.mk 重名定义冲突）。沙箱验证注入产物与源一致、幂等跳过正常。
+- 依赖链说明：luci-app-statistics → collectd → rrdtool1 → glib2 → libffi。
+
 ---
 
 ## 上游历史（fork 自 ones20250/Openwrt-AX6600）

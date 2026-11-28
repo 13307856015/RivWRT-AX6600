@@ -436,6 +436,26 @@ UDIR="./package/base-files/files/etc/uci-defaults"
 mkdir -p "$UDIR"
 
 # -------------------------------------------------------
+# RivWRT：注入缺失库包 libffi（glib2 依赖链需要）
+#
+# 依赖链：luci-app-statistics → collectd → rrdtool1 → glib2（feeds/packages）；
+# glib2-gobject 的 DEPENDS 含 +libffi，但编译基座（VIKINGYFY/immortalwrt main）
+# 全树没有 libffi 包（2026-11-28 实测，git trees 全量搜索零命中）→ 符号被
+# defconfig 静默丢弃 → libffi 不编译 → glib2-gobject 打包时 libffi.so.8 无
+# 提供者，报 "missing dependencies" ERROR。
+# 包内容逐字取自 openwrt/openwrt main 的 package/libs/libffi（Makefile + 22
+# 个架构补丁），存于本仓库 Scripts/pkg-override/libffi/。
+# 仅当编译树没有 libffi 时注入：将来基座恢复该包时自动让位，避免 scan.mk
+# 重名包定义冲突。
+# -------------------------------------------------------
+
+if [ ! -e ./package/libs/libffi/Makefile ]; then
+	mkdir -p ./package/libs
+	cp -r "$GITHUB_WORKSPACE/Scripts/pkg-override/libffi" ./package/libs/libffi
+	echo "RivWRT: libffi 注入（基座缺失，glib2 依赖链需要）"
+fi
+
+# -------------------------------------------------------
 # RivWRT：修正第三方 LuCI 包的 luci.mk 引用路径
 #
 # 第三方 LuCI 包的 Makefile 常用 `include ../../luci.mk` —— 这是给

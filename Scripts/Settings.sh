@@ -564,8 +564,15 @@ fi
 
 cat > "$UDIR/96-rivwrt-fullcone" <<'RIVWRT_FC'
 #!/bin/sh
-uci -q set firewall.@defaults[0].fullcone='1'
-uci commit firewall
+# 仅当 nft fullcone 内核模块随固件携带时才启用 fw4 的 fullcone 选项：
+# 基座 6.18 树暂无 NF_CONNTRACK_CHAIN_EVENTS 补丁，fullconenat-nft 不可构建
+# （详见 Config/GENERAL_AX6600_RIVWRT.txt 的 fullcone 段注释）。模块缺失时若
+# 强设该选项，fw4 渲染出的 fullcone 表达式会让防火墙规则加载失败。
+# 将来上游补丁落地、模块随固件进来后，此开关自动生效。
+if [ -e "/lib/modules/$(uname -r)/nft_fullcone.ko" ]; then
+	uci -q set firewall.@defaults[0].fullcone='1'
+	uci commit firewall
+fi
 RIVWRT_FC
 chmod +x "$UDIR/96-rivwrt-fullcone"
 

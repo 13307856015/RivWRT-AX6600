@@ -287,6 +287,17 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
   改仪表台，新增 L 连接类型 / M 状态提示 / N 实时走势 / O 十字线联动 / P 轮询策略 /
   Q 转发吞吐六组；连同原有 A–K 全绿，netfix/wifi 回归不受影响。
 
+### CI 配置校验修复（基座树漂移，与 NSS 改版无关）
+
+- **kmod-nft-fullcone MISS**：6.18 基座树的 `fullconenat-nft` 包 KCONFIG 要求
+  `CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y`（out-of-tree 符号，config 与 patches 均无）
+  → 包依赖不满足、defconfig 静默丢弃。Config 该行注释停用并注明恢复条件；
+  `96-rivwrt-fullcone` 改为检测 `/lib/modules/$(uname -r)/nft_fullcone.ko` 存在
+  才设 `firewall.@defaults[0].fullcone`（模块缺失时强设会让 fw4 渲染的 fullcone
+  表达式加载失败；上游补丁落地后自动生效，无需再改）。
+- **kmod-sdhci / kmod-sdhci-msm MISS**：6.18 树内已无这两个 kmod 包，eMMC 驱动随
+  target 内置（`CONFIG_MMC_SDHCI_MSM=y`）。Config 死行注释停用。
+
 ---
 
 ## 上游历史（fork 自 ones20250/Openwrt-AX6600）

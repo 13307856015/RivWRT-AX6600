@@ -99,7 +99,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 - **内核原生 BTF**：`CONFIG_DEBUG_INFO_BTF=y`，eBPF 程序开箱即用
 - **网口语义化**：DTS 层重命名端口，系统名 = 物理丝印 = 角色（见下表）
 - **双 WAN 就绪**：丝印 LAN1/LAN2 为 `wan1`/`wan2`，已装 mwan3（负载均衡/故障切换），接线配好协议即可启用
-- **FullCone NAT**：游戏机/P2P 友好，默认开启（防火墙页可关）
+- **FullCone NAT**：游戏机/P2P 友好；固件自动检测 `nft_fullcone` 内核模块，检测到才启用（防火墙页可关）。当前 6.18 基座缺 conntrack chain-events 补丁、模块暂不可构建，等上游落地后自动生效
 - **eMMC 寿命关怀**：数据盘独立分区 + 每周 fstrim + 高频写服务默认关闭
 - **无默认密码**：登录与 WiFi 均默认开放，首刷请立即加固
 

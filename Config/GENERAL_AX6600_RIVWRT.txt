@@ -80,8 +80,13 @@ CONFIG_PACKAGE_odhcpd-ipv6only=y
 
 # -----------------
 # fullcone NAT（游戏机/P2P 更友好的 NAT 行为，nftables 实现）
+# ★ 2026-11 基座 6.18 暂不可用：树内 fullconenat-nft 的 KCONFIG 要求
+#   CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y，该符号由 out-of-tree 补丁提供，而
+#   6.18 的 config 与 patches 均无 → 包依赖不满足，defconfig 静默丢弃（MISS）。
+#   上游补丁落地后恢复下行并重跑 WRT-PKG-TEST；96-rivwrt-fullcone 已改为
+#   检测到 nft_fullcone.ko 才启用 fw4 选项，届时无需再改这里。
 # -----------------
-CONFIG_PACKAGE_kmod-nft-fullcone=y
+# CONFIG_PACKAGE_kmod-nft-fullcone=y
 
 # -----------------
 # 接口级流量总量统计（基于网卡计数器，NSS 加速流量照数，永远准确；

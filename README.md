@@ -38,19 +38,23 @@ Scripts/
   Packages.sh                 第三方组件拉取
   nss-page-test.js            NSS 加速页面回归测试（前端）
   nss-status-test.sh          NSS 状态采集回归测试（后端解析）
+  nss-collectd-test.sh        NSS 采集脚本回归测试（collectd exec 协议）
   rivwrt-netfix-test.sh       网口规范化回归测试（接口迁移）
+  rivwrt-wifi-test.sh         无线首启看护回归测试（radio 竞争兜底）
 Docs/           刷机救砖教程等
 .github/workflows/           云编译工作流
 ```
 
 ### 开发期测试
 
-`Scripts/` 下三个测试脚本不参与固件构建，只在改 `Settings.sh` 时用来快速验证：
+`Scripts/` 下五个测试脚本不参与固件构建，只在改 `Settings.sh` 时用来快速验证：
 
 ```sh
-bun Scripts/nss-page-test.js      # 页面前端：轮询重绘、边界输入、状态渲染
-sh  Scripts/nss-status-test.sh    # 状态采集：debugfs 数据格式解析
+bun Scripts/nss-page-test.js      # 页面前端：轮询重绘、双图联动、边界输入、状态渲染
+sh  Scripts/nss-status-test.sh    # 状态采集：debugfs/RRD 数据格式解析、live 模式
+sh  Scripts/nss-collectd-test.sh  # 采集脚本：collectd exec 协议（负载+连接数两行 PUTVAL）
 sh  Scripts/rivwrt-netfix-test.sh # 网口：br-lan 成员、旧接口名迁移
+sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 ```
 
 它们直接从 `Settings.sh` 的 heredoc 里取出代码来跑（前端用 `bun`，后端用系统 `sh`），
@@ -73,7 +77,7 @@ sh  Scripts/rivwrt-netfix-test.sh # 网口：br-lan 成员、旧接口名迁移
 | **partexp 分区管理** | [sirpdboy/luci-app-partexp](https://github.com/sirpdboy/luci-app-partexp) | Web 一键格式化/扩容/挂载 |
 | **wolultra 网络唤醒** | [ones20250/packages](https://github.com/ones20250/packages) | 上游 wolplus 继任包 |
 | **ksmbd 文件共享** | 上游 feeds | 内核态 SMB，替换基座 Samba4（省 34MB） |
-| **NSS 加速管理页** | 本项目自建 `luci-app-rivwrt-nss` | 引擎开关 + 频率档位 + 负载历史（2h/12h/1d/1w）+ 加速连接数 |
+| **NSS 加速管理页** | 本项目自建 `luci-app-rivwrt-nss` | 仪表台：状态条四格 + 负载/连接数双图联动（2h/12h/1d/1w）+ 60s 实时走势 + 硬件转发吞吐 + 引擎开关/自启/频率档位 |
 | **mwan3 多 WAN** | [dl12345/mwan3](https://github.com/dl12345/mwan3) + [界面](https://github.com/dl12345/luci-app-mwan3) | 双宽带负载均衡/故障切换（**nftables 版 3.6.12**，见下方说明） |
 | **podman-compose** | 本项目自建包（PyPI 1.6.0） | CLI 容器编排 |
 | **statistics / vnstat** | 上游 feeds | 历史图表 / 接口流量总量 |
@@ -221,18 +225,23 @@ sh  Scripts/rivwrt-netfix-test.sh # 网口：br-lan 成员、旧接口名迁移
 - 页面：**服务 → NSS 加速**（5 秒轮询）；**服务 → daede**（节点/规则配置）
 - 防火墙页"路由/NAT 卸载"保持**无**——NSS 独立工作，软件卸载会干扰
 
-页面上的四个读数，含义各不相同：
+页面自上而下：状态条四格 → 历史趋势双图 → 控制卡（开关/自启/档位）→ 折叠说明。
 
 | 项 | 说明 |
 |---|---|
 | **硬件加速** 开关 | 开=ECM 内核模块加载中（直连走硬件转发）；关=回退内核软转发。默认开，开机自启 |
 | **频率档位** | `748.8 MHz`（上游默认）／`1497.6 MHz`。写 proc 并存入 UCI，重启保持 |
-| **NSS 频率** | 当前实际时钟（只读） |
-| **加速连接数** | 当前经 NSS 加速的连接条数；判断"加速到底有没有在工作"看它最直接 |
+| **NSS 频率** | 当前实际时钟（只读），小字为当前档位 |
+| **加速连接数** | 当前经 NSS 加速的连接条数；判断"加速到底有没有在工作"看它最直接。小字为 TCP/UDP/其它明细 |
+| **硬件转发吞吐** | 经硬件加速路径转发的 IPv4 流量速率（页面打开约 10 秒后出第一个读数；小字为累计字节） |
+| **核心负载** | 引擎核心占用率，小字为最近 60 秒走势 |
 
-> **「NSS 核心负载」图不是流量速率**，而是引擎核心的占用率：空闲时贴近 0 属正常，
+> **「核心负载」不是流量速率**，而是引擎核心的占用率：空闲时贴近 0 属正常，
 > 只有大流量经过加速路径时才会抬升。想确认加速是否生效，看**加速连接数**。
-> 图的时间范围可切 2 小时 / 12 小时 / 1 天 / 1 周，鼠标移到曲线上可读数。
+> 负载与连接数上下两图共用时间轴（2 小时 / 12 小时 / 1 天 / 1 周可切），鼠标移到
+> 任一图上，两图十字线联动、气泡同时给出 % 与 条；连接数历史需采集约 30 秒后
+> 才有曲线（RRD 步长）。
+> 状态条下方会按需出现提示条（如"加速在跑但没开自启"），只提示不代改。
 
 > 上游 `qca-nss-pbuf` 开机即把 NSS 时钟锁频（`auto_scale=0`），这是其 pbuf/N2H
 > offload 配置的前提，因此页面不提供 Auto/Fixed 切换，只给两个锁频档。

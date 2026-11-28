@@ -246,6 +246,49 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
 
 ---
 
+## 2026-11-28 · NSS 页面改版为仪表台（双图联动 + 实时走势 + 吞吐 + 状态提示）
+
+### 数据层（nss-status / nss-collectd.sh）
+
+- `nss-status` 新增输出：`conns_tcp/conns_udp/conns_other`（来自 ECM
+  `connection_count_simple` 的 `tcp X udp Y other Z total W` 文本，逐字段校验纯数字）、
+  `fwbytes`（nss-drv `stats/ipv4` 的 `ipv4_rx_byts` 累计字节，供前端差分成吞吐）、
+  `hist_conn`（连接数第二条 RRD 历史序列，与负载序列时间戳天然对齐）。
+- `nss-status live` 形参：只出实时字段、完全跳过 rrdtool —— 页面 5 秒轮询不再每轮
+  fork 两次 rrdtool；历史改为每 30 秒（= RRD 步长）取一次。ACL read/write 各补
+  `live` 条目（rpcd `file.exec` 按 cmdline 精确匹配，漏一处即 Permission denied）。
+- `nss-collectd.sh`：每轮加发 `PUTVAL <host>/nss-conn/gauge-accelerated`；
+  ECM 未加载时不输出（RRD 留空洞而非记 0）。
+- 吞吐口径：`ipv4_rx_byts` 是经 NSS IPv4 节点转发的累计字节（被加速流量走这里，
+  内核栈流量不经过）；该文件 mode 0400 仅 root 可读，故只做实时值不进 collectd 历史。
+
+### 页面（luci-app-rivwrt-nss → 仪表台）
+
+- 布局：顶部状态条四格（加速连接+TCP/UDP/其它明细、硬件转发吞吐+累计字节、
+  核心负载+60s sparkline、NSS 频率+当前档位）→ 历史趋势双图（负载 940×190 无时间轴 +
+  连接数 940×150 带时间轴，上下堆叠）→ 控制卡（硬件加速/开机自启/频率档位）→
+  「关于 NSS 加速」默认折叠。
+- 双图共用同一时间轴域，x 按【时间戳】线性映射：两序列缺点后点数不等，按索引联动
+  会错位；鼠标在任一图移动，两图十字线同 x，气泡同时给 % 与 条。
+- 连接数图：直线折线+浅色面积（计数是阶跃量不做插值），Y 上界取 1/2/5×10^k
+  步长的整数倍，右侧标签万级缩 k。
+- 实时走势：60 秒窗口（12 点上限），读取失败的轮不入列 —— 只少一个点不会错位。
+- 硬件转发吞吐：前端按真实时间戳差分（保留 5 个样本、取跨度 ≥8s 的最早样本，
+  计数回退清空重累积），量级自动 Kbps/Mbps/Gbps；打开页面约 10 秒出第一个读数。
+- 状态一致性提示条：统计读取失败（danger）/ 跑着没开自启 / 停着自启还开着 /
+  统计接口不可用 / ECM 未加载（warn），只提示不代改、不弹窗。
+
+### 测试
+
+- `nss-status-test.sh` 增 ③连接类型明细 ④live 不调 rrdtool（假 rrdtool 记录被 fetch
+  的 RRD 路径）⑤`ipv4_rx_byts` 解析（含值为 0 合法、行缺失/值非法不输出等边界）。
+- `nss-collectd-test.sh` 改三情形：正常两行 PUTVAL / ECM 文件缺失 1 行 / 内容非法 1 行。
+- `nss-page-test.js` 重写 rpc stub（按形参分流 live/全量并记录 execCalls），结构断言
+  改仪表台，新增 L 连接类型 / M 状态提示 / N 实时走势 / O 十字线联动 / P 轮询策略 /
+  Q 转发吞吐六组；连同原有 A–K 全绿，netfix/wifi 回归不受影响。
+
+---
+
 ## 上游历史（fork 自 ones20250/Openwrt-AX6600）
 
 上游按 PURE（纯净）/ PLUS（预装 OpenClash、PassWall2、Docker 等）双版本发布，机制详见上游仓库。

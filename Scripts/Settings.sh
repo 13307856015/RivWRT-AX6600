@@ -4,7 +4,7 @@
 # 由 WRT-CORE.yml 在 make defconfig 之前调用（cwd = wrt 源码树根）
 #
 # 本脚本产出的内容：
-#   /etc/uci-defaults  96-fullcone · 98-net-fix · 99-podman · 99-menus
+#   /etc/uci-defaults  96-fullcone · 97-fstrim · 98-net-fix · 99-podman · 99-menus
 #   /etc/init.d        rivwrt-wifi（无线看护，S99 自启）+ banner
 #   /package/          自建包：luci-app-rivwrt-nss · podman-compose
 #   树内补丁（白名单）：DTS 端口互换 · KERNEL_SIZE=12288k ·
@@ -575,6 +575,96 @@ if [ -e "/lib/modules/$(uname -r)/nft_fullcone.ko" ]; then
 fi
 RIVWRT_FC
 chmod +x "$UDIR/96-rivwrt-fullcone"
+
+# -------------------------------------------------------
+# 每周 fstrim（eMMC 寿命关怀）—— 引入自上游 ones20250/Openwrt-AX6600
+# （369332b 架构归位 + 1c06925 路径修复后的最终形态，按本仓库约定适配）
+#   ① /etc/init.d/fstrim：手动触发入口（fstrim -av → logger），不常驻自启；
+#   ② 97-rivwrt-fstrim：仅全新刷机（无既有 /etc/crontabs/root）时写入每周
+#      周日 04:00 trim 任务；保留配置升级场景严格静默退出，不碰用户 cron；
+#   ③ 构建期（IPKG_INSTROOT 非空）非 0 退出阻断 rootfs 阶段提前删除本脚本，
+#      使其随固件下发、目标机首次开机执行后由 uci-defaults 机制自动销毁。
+# -------------------------------------------------------
+
+FSTRIM_INIT="./package/base-files/files/etc/init.d/fstrim"
+mkdir -p "$(dirname "$FSTRIM_INIT")"
+cat > "$FSTRIM_INIT" <<'RIVWRT_FSTRIM'
+#!/bin/sh /etc/rc.common
+# 每周 fstrim 手动服务：只负责触发文件系统 trim，不篡改 crontab、不重启 cron
+
+START=99
+
+start() {
+	# fstrim 安装位置随构建而异：/sbin → /usr/sbin → PATH（上游 1c06925 同款健壮解析）
+	if [ -x "/sbin/fstrim" ]; then
+		TRIM_CMD="/sbin/fstrim"
+	elif [ -x "/usr/sbin/fstrim" ]; then
+		TRIM_CMD="/usr/sbin/fstrim"
+	else
+		TRIM_CMD="fstrim"
+	fi
+	$TRIM_CMD -av 2>&1 | logger -t fstrim
+}
+RIVWRT_FSTRIM
+chmod +x "$FSTRIM_INIT"
+
+cat > "$UDIR/97-rivwrt-fstrim" <<'RIVWRT_FSTRIM_UCI'
+#!/bin/sh
+# 97-rivwrt-fstrim：默认每周 trim 任务的唯一初始化点。
+# 升级保护：/etc/crontabs/root 一旦存在（保留配置升级/用户自定义，含符号链接）
+# 即静默退出 —— 不篡改既有定时任务，也不多余地重启 cron。
+
+SYS_PREFIX="${IPKG_INSTROOT:-${SIM_ROOT:-}}"
+
+# 构建期（IPKG_INSTROOT 非空）：非 0 退出阻断 rootfs 阶段删除本脚本
+if [ -n "$IPKG_INSTROOT" ]; then
+	exit 1
+fi
+
+CRON_DIR="$SYS_PREFIX/etc/crontabs"
+CRON_FILE="$CRON_DIR/root"
+
+# 保留配置升级 / 已有定时任务 → 静默退出（uci-defaults 随后自动删除本脚本）
+if [ -e "$CRON_FILE" ] || [ -L "$CRON_FILE" ]; then
+	exit 0
+fi
+
+# 全新刷机：写入每周日 04:00 trim 任务
+mkdir -p "$CRON_DIR"
+
+if [ -n "$SYS_PREFIX" ]; then
+	if [ -x "$SYS_PREFIX/sbin/fstrim" ]; then
+		TRIM_CMD="/sbin/fstrim"
+	elif [ -x "$SYS_PREFIX/usr/sbin/fstrim" ]; then
+		TRIM_CMD="/usr/sbin/fstrim"
+	else
+		TRIM_CMD="fstrim"
+	fi
+else
+	if [ -x "/sbin/fstrim" ]; then
+		TRIM_CMD="/sbin/fstrim"
+	elif [ -x "/usr/sbin/fstrim" ]; then
+		TRIM_CMD="/usr/sbin/fstrim"
+	else
+		TRIM_CMD="fstrim"
+	fi
+fi
+
+cat << EOF > "$CRON_FILE"
+0 4 * * 0 ($TRIM_CMD -av 2>&1 | logger -t fstrim)
+EOF
+chmod 600 "$CRON_FILE" 2>/dev/null || true
+
+CRON_INIT="/etc/init.d/cron"
+[ -n "$SYS_PREFIX" ] && CRON_INIT="$SYS_PREFIX/etc/init.d/cron"
+if [ -x "$CRON_INIT" ]; then
+	"$CRON_INIT" enable 2>/dev/null || true
+	"$CRON_INIT" restart 2>/dev/null || true
+fi
+
+exit 0
+RIVWRT_FSTRIM_UCI
+chmod +x "$UDIR/97-rivwrt-fstrim"
 
 # -------------------------------------------------------
 # uci-defaults：网络配置对新端口命名的纠正

@@ -287,6 +287,15 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
   改仪表台，新增 L 连接类型 / M 状态提示 / N 实时走势 / O 十字线联动 / P 轮询策略 /
   Q 转发吞吐六组；连同原有 A–K 全绿，netfix/wifi 回归不受影响。
 
+### 引入上游 fstrim（README 长期承诺兑现）
+
+- 引入 ones20250/Openwrt-AX6600 的每周 fstrim 方案最终形态（`369332b` 架构归位 +
+  `1c06925` 路径修复），按本仓库约定适配为 `97-rivwrt-fstrim` + `/etc/init.d/fstrim`：
+  仅全新刷机（无既有 `/etc/crontabs/root`）写入周日 04:00 trim 任务；保留配置升级
+  场景静默退出不碰用户 cron；构建期非 0 退出使脚本随固件下发、首启执行后自毁。
+  init.d 仅手动触发（`fstrim -av` → logger），不常驻自启。README「eMMC 寿命关怀：
+  每周 fstrim」自此为实。
+
 ### CI 配置校验修复（基座树漂移，与 NSS 改版无关）
 
 - **kmod-nft-fullcone MISS**：6.18 基座树的 `fullconenat-nft` 包 KCONFIG 要求

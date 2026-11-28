@@ -10,7 +10,8 @@
 #   dae           kenzok8/openwrt-daede            代理一体包（pkg-exact 提取
 #                 dae/daed/luci-app-daede/vmlinux-btf 四子包）
 #   partexp       sirpdboy/luci-app-partexp        分区扩容 Web 工具
-#   wolultra      ones20250/packages               网络唤醒（pkg-exact）
+#   luci-app-wolultra ones20250/packages           网络唤醒（pkg-exact；上游仅剩前端，
+#                 后端依赖 feeds etherwake）
 #   mwan3         dl12345/mwan3                    多 WAN 负载均衡（nftables 版，
 #                 openwrt-25.12 分支；★ 非 feeds 里的 2.x iptables 旧版）
 #   luci-app-mwan3 dl12345/luci-app-mwan3          mwan3 界面（须与后端同源）
@@ -143,9 +144,10 @@ UPDATE_PACKAGE "luci-app-bandix-plus" "timsaya/luci-app-bandix-plus" "main" "pkg
 # 删除 feeds 同名旧包（dae/daed）同样走精确匹配，luci-app-dae/daed 不同名保留无碍。
 UPDATE_PACKAGE "dae" "kenzok8/openwrt-daede" "main" "pkg-exact" "dae daed luci-app-daede vmlinux-btf"
 
-# RivWRT：网络唤醒。上游 wolplus 已换代为 wolultra（ones20250/packages 内，依赖 etherwake），
-# 从大杂烩仓库精确提取该包
-UPDATE_PACKAGE "wolultra" "ones20250/packages" "main" "pkg-exact" "luci-app-wolultra"
+# RivWRT：网络唤醒。上游 wolplus 已换代为 wolultra；2026-11 起上游大杂烩仓库只剩
+# luci-app-wolultra 一个目录（旧 wolultra 后端包已删除，功能改为直接依赖 feeds 的
+# etherwake，依赖更轻），故只精确提取前端。
+UPDATE_PACKAGE "luci-app-wolultra" "ones20250/packages" "main" "pkg-exact"
 
 #UPDATE_PACKAGE "mosdns" "sbwml/luci-app-mosdns" "v5" "" "v2dat"
 

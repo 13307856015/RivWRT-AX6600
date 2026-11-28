@@ -97,6 +97,14 @@ CONFIG_PACKAGE_vnstat2=y
 CONFIG_PACKAGE_vnstati2=y
 CONFIG_PACKAGE_luci-app-vnstat2=y
 
+# -----------------
+# eMMC 寿命关怀：每周 fstrim（97-rivwrt-fstrim + /etc/init.d/fstrim，见 Settings.sh）
+# fstrim 是 util-linux 的独立子包（装 /usr/sbin/fstrim），树内无人依赖拉入、
+# 非 busybox applet —— 不显式声明则二进制缺失，每周 cron 静默空转。
+# 依赖 libblkid/libuuid/libsmartcols/libmount 由 +DEPENDS 自动拉入。
+# -----------------
+CONFIG_PACKAGE_fstrim=y
+
 # 状态历史曲线（CPU/内存/接口流量图表，collectd 常驻约 10MB）
 CONFIG_PACKAGE_luci-app-statistics=y
 # NSS 负载历史采集（exec 插件读 debugfs → RRD，供 NSS 页面出图）

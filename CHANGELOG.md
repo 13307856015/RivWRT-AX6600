@@ -308,6 +308,17 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
   保留不动），eMMC 控制器驱动随 target 内置（`CONFIG_MMC_SDHCI_MSM=y`）。
   Config 死行注释停用。
 
+### QCA-ALL 全量编译 dae 包 prepare 失败修复
+
+- 根因：kenzok8/openwrt-daede 的 dae/daed Makefile 里
+  `DAE_CORE_PATCH_DIR=$(CURDIR)/../ci/patches/dae-core`，`Build/Prepare` 先
+  `@test -s` 该补丁再 PatchDir——而 pkg-exact 提取清单只有 4 个包目录，`ci/`
+  从未被提取；`@` 前缀使 test 静默失败 → prepare Error 1 且零 stderr 输出。
+- 修复：提取清单补 `ci`（整目录，含 dae-core/daed-web 补丁与 PGO 数据；目录内
+  零 Makefile，不污染 scan.mk 包发现）。dae 与 daed 的 prepare 同源，一并修复。
+- 两条 workflow（WRT-CORE / WRT-PKG-TEST）编译步骤增加失败诊断探针：并发编译
+  失败时先落盘 df/free/du/dmesg 再降 `-j1 V=s` 重试，杜绝重试掩盖真因。
+
 ---
 
 ## 上游历史（fork 自 ones20250/Openwrt-AX6600）

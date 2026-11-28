@@ -94,7 +94,16 @@ jobs:
         run: |
           cd ./wrt/
           make download -j$(nproc)
-          make ${{inputs.PACKAGES}} -j$(nproc) V=s || make ${{inputs.PACKAGES}} -j1 V=s
+          # 并发编译失败时先落盘诊断（构建盘/内存/dl 状态），再降并发重试：
+          # tar 类 "Error 1" 且无 stderr 的典型根因是构建盘满或 OOM，重试掩盖不了真因
+          make ${{inputs.PACKAGES}} -j$(nproc) V=s || {
+            echo "═══ 失败诊断 ═══"
+            df -h /mnt/build_wrt || true
+            free -m || true
+            du -sh dl build_dir staging_dir 2>/dev/null || true
+            dmesg | tail -20 || true
+            make ${{inputs.PACKAGES}} -j1 V=s
+          }
 
       - name: Result
         run: |

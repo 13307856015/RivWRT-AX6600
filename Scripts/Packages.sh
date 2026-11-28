@@ -139,10 +139,13 @@ UPDATE_PACKAGE "aurora-config" "eamonxg/luci-app-aurora-config" "master"
 UPDATE_PACKAGE "bandix-plus" "timsaya/openwrt-bandix-plus" "main" "pkg"
 UPDATE_PACKAGE "luci-app-bandix-plus" "timsaya/luci-app-bandix-plus" "main" "pkg"
 
-# RivWRT：daede 透明代理一体包。pkg-exact 按精确名提取 4 个子目录包：
-# dae（eBPF 内核）/ daed / luci-app-daede / vmlinux-btf（dae/daed 的 BTF 依赖包）；
+# RivWRT：daede 透明代理一体包。pkg-exact 按精确名提取子目录：
+# dae（eBPF 内核）/ daed / luci-app-daede / vmlinux-btf（BTF 依赖包）/ ci（源码补丁）。
+# ★ ci/ 必须提取：dae/daed 的 Makefile 里 DAE_CORE_PATCH_DIR=$(CURDIR)/../ci/patches/dae-core，
+#   Build/Prepare 先 @test -s 该补丁再 PatchDir —— ci 缺失时 test 静默失败（@ 前缀无输出），
+#   表现为 prepare Error 1（2026-11-28 QCA-ALL 实测）。ci/ 内零 Makefile，不会污染 scan.mk。
 # 删除 feeds 同名旧包（dae/daed）同样走精确匹配，luci-app-dae/daed 不同名保留无碍。
-UPDATE_PACKAGE "dae" "kenzok8/openwrt-daede" "main" "pkg-exact" "dae daed luci-app-daede vmlinux-btf"
+UPDATE_PACKAGE "dae" "kenzok8/openwrt-daede" "main" "pkg-exact" "dae daed luci-app-daede vmlinux-btf ci"
 
 # RivWRT：网络唤醒。上游 wolplus 已换代为 wolultra；2026-11 起上游大杂烩仓库只剩
 # luci-app-wolultra 一个目录（旧 wolultra 后端包已删除，功能改为直接依赖 feeds 的

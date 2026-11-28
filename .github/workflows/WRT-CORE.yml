@@ -256,7 +256,14 @@ jobs:
         run: |
           cd ./wrt/
 
-          make -j$(nproc) || make -j1 V=s
+          make -j$(nproc) || {
+            echo "═══ 失败诊断 ═══"
+            df -h /mnt/build_wrt || true
+            free -m || true
+            du -sh dl build_dir staging_dir 2>/dev/null || true
+            dmesg | tail -20 || true
+            make -j1 V=s
+          }
 
       - name: Save Build Cache
         if: env.WRT_TEST != 'true' && success() && steps.check-cache.outputs.cache-hit != 'true'

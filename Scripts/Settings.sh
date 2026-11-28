@@ -843,8 +843,9 @@ cat > $PKGDIR/root/www/luci-static/resources/view/rivwrt/nss.js <<'EOF'
 'require dom';
 'require ui';
 
-/* RivWRT NSS 加速：开关 + 负载历史图
-   数据源：/usr/libexec/rivwrt/nss-status（debugfs 实时 + RRD 历史）
+/* RivWRT NSS 加速：仪表台（状态条 + 历史趋势双图 + 控制卡）
+   数据源：/usr/libexec/rivwrt/nss-status（debugfs 实时 + RRD 历史；
+   live=仅实时字段，2h/12h/1d/1w 全量带历史）
    控制：/etc/init.d/qca-nss-ecm start|stop|enable|disable
    样式沿用 aurora 主题 token（var(--brand) 等，附 sRGB 回退值） */
 
@@ -982,6 +983,25 @@ function fmtTime(ts, range) {
 	return z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
 }
 
+/* 连接数网格标签：≥10000 缩写为 k（去尾零），其余整数 */
+function fmtCount(v) {
+	if (v >= 10000) {
+		var s = (v / 1000).toFixed(1);
+		return s.replace(/\.0$/, '') + 'k';
+	}
+	return String(Math.round(v));
+}
+
+/* 二分找时间戳最近的样本下标（arr 按 t 升序）：双图按【时间戳】联动 ——
+   任一序列缺点被滤掉后两条点数不再相等，按索引联动会错位。 */
+function nearestIndex(arr, t) {
+	var lo = 0, hi = arr.length - 1;
+	if (!arr.length) return 0;
+	while (lo < hi) { var mid = (lo + hi) >> 1; if (arr[mid].t < t) lo = mid + 1; else hi = mid; }
+	if (lo > 0 && Math.abs(arr[lo - 1].t - t) < Math.abs(arr[lo].t - t)) lo--;
+	return lo;
+}
+
 var CSS = [
 '.rw-root{max-width:74rem}',
 '.rw-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}',
@@ -993,53 +1013,47 @@ var CSS = [
 '.rw-tag[data-s=run] i{background:var(--success,#004f3e)}',
 '.rw-tag[data-s=stop]{color:var(--danger,#8d1925);border-color:color-mix(in oklab,var(--danger,#8d1925) 30%,var(--hairline,rgba(18,26,34,.13)));background:var(--danger-surface,#fdeef0)}',
 '.rw-tag[data-s=stop] i{background:var(--danger,#8d1925)}',
-'.rw-hero{display:flex;align-items:center;justify-content:space-between;gap:28px;flex-wrap:wrap;background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*2);box-shadow:var(--app-shadow-md,0 4px 16px rgba(0,0,0,.08));padding:24px 26px}',
-'.rw-hero-info{flex:1 1 20rem;min-width:min(100%,24ch)}',
-'.rw-hero h2{font-size:16.5px;font-weight:700;letter-spacing:-.015em;margin:0}',
-'.rw-desc{font-size:13.5px;color:var(--text-muted,#5f666d);margin:8px 0 0;line-height:1.65;max-width:52ch}',
-'.rw-ctl{display:flex;align-items:center;gap:14px;flex-shrink:0}',
-'.rw-ctl-txt{text-align:right;min-width:8.5em}',
-'.rw-ctl-txt b{display:block;font-size:13.5px;font-weight:700}',
-'.rw-ctl-txt span{display:block;font-size:12px;color:var(--text-muted,#5f666d);margin-top:2px}',
-/* 开关一律使用 LuCI 标准组件 ui.Checkbox（生成 .cbi-checkbox），
-   外观由主题决定 —— 不自定义控件样式，避免与主题冲突。
-   此处仅调整其在卡片内的对齐。 */
-'.rw-sw{display:flex;align-items:center;gap:12px}',
-'.rw-sw .cbi-checkbox{margin:0}',
-/* 频率档位：LuCI 标准按钮（.btn / .cbi-button-action），不自定义外观，
-   仅约束最小宽度让两个档位等宽、换行时可读。 */
-'.rw-modes{display:flex;flex-wrap:wrap;gap:10px}',
-'.rw-modes .btn{min-width:8em}',
+/* 状态条：四个读数卡。开关/按钮仍是 LuCI 标准组件（.cbi-checkbox / .btn），
+   外观交给主题，这里只管卡片内的布局对齐。 */
+'.rw-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}',
+'.rw-stat{background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*1.5);box-shadow:var(--app-shadow-sm,0 1px 3px rgba(0,0,0,.06));padding:16px 18px}',
+'.rw-stat em{display:block;font-style:normal;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-subtle,#7f858b);margin-bottom:8px}',
+'.rw-sub{font-family:var(--font-mono,monospace);font-size:12px;color:var(--text-muted,#5f666d);margin-top:8px;min-height:16px}',
+'.rw-spark{display:block;width:160px;height:36px;margin-top:4px}',
+'.rw-hints{display:grid;gap:10px;margin-top:16px}.rw-hints:empty{display:none}',
+'.rw-hint{display:flex;gap:10px;align-items:flex-start;padding:11px 15px;border-radius:calc(var(--radius-base,.5rem)*1.25);font-size:13px;line-height:1.6;border:1px solid var(--warning,#8a5a00);color:var(--text,#121a22);background:color-mix(in oklab,var(--warning,#8a5a00) 12%,var(--surface,#fff))}',
+'.rw-hint b{flex-shrink:0;font-weight:700;color:var(--warning,#8a5a00)}',
+'.rw-hint[data-level=danger]{border-color:var(--danger,#8d1925);background:color-mix(in oklab,var(--danger,#8d1925) 12%,var(--surface,#fff))}',
+'.rw-hint[data-level=danger] b{color:var(--danger,#8d1925)}',
 '.rw-chart{background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*2);box-shadow:var(--app-shadow-md,0 4px 16px rgba(0,0,0,.08));padding:20px 24px 14px;margin-top:20px}',
 '.rw-ch-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}',
 '.rw-ch-head h2{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-subtle,#7f858b);margin:0}',
-'.rw-ch-val{display:flex;align-items:baseline;gap:6px;margin-top:7px}',
-'.rw-ch-val b{font-family:var(--font-mono,monospace);font-size:34px;font-weight:500;letter-spacing:-.045em;line-height:1}',
-'.rw-ch-val u{text-decoration:none;font-size:15px;color:var(--text-muted,#5f666d);font-weight:600}',
-'.rw-ch-val span{font-size:12px;color:var(--text-subtle,#7f858b);margin-left:5px}',
+'.rw-pane h3{font-size:12.5px;font-weight:700;color:var(--text-muted,#5f666d);margin:14px 0 0}',
 '.rw-seg{display:inline-flex;padding:3px;gap:2px;border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*.875);background:var(--surface-sunken,#f4f7fa)}',
 '.rw-seg button{font:inherit;font-size:12.5px;font-weight:600;padding:6px 13px;border:0;cursor:pointer;background:transparent;color:var(--text-muted,#5f666d);border-radius:calc(var(--radius-base,.5rem)*.625);transition:.14s}',
 '.rw-seg button:hover{color:var(--text,#121a22)}',
 '.rw-seg button[aria-selected=true]{background:var(--surface,#fff);color:var(--brand,#0085b5);box-shadow:var(--app-shadow-sm,0 1px 3px rgba(0,0,0,.06))}',
 '.rw-wrap{position:relative;margin-top:14px}',
-'.rw-svg{display:block;width:100%;height:238px;overflow:visible}',
+'.rw-svg{display:block;width:100%;overflow:visible}',
 '.rw-tip{position:absolute;top:0;left:0;pointer-events:none;opacity:0;transition:opacity .12s;background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:var(--radius-base,.5rem);box-shadow:var(--app-shadow-md,0 4px 16px rgba(0,0,0,.08));padding:8px 11px;white-space:nowrap;z-index:3}',
 '.rw-tip.on{opacity:1}',
 '.rw-tip-t{display:block;font-family:var(--font-mono,monospace);font-size:10.5px;color:var(--text-subtle,#7f858b)}',
 '.rw-tip-v{display:block;font-family:var(--font-mono,monospace);font-size:15px;font-weight:600;margin-top:3px}',
 '.rw-ch-foot{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:12px;padding-top:11px;border-top:1px solid var(--hairline,rgba(18,26,34,.13));font-family:var(--font-mono,monospace);font-size:11px;color:var(--text-subtle,#7f858b)}',
-'.rw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:20px}',
-'.rw-kpi{background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*1.5);box-shadow:var(--app-shadow-sm,0 1px 3px rgba(0,0,0,.06));padding:18px 20px}',
-'.rw-kpi em{display:block;font-style:normal;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-subtle,#7f858b);margin-bottom:10px}',
 '.rw-v{font-family:var(--font-mono,monospace);font-size:23px;font-weight:500;letter-spacing:-.03em;display:flex;align-items:baseline;gap:3px}',
 '.rw-v u{text-decoration:none;font-size:12.5px;color:var(--text-muted,#5f666d);font-weight:400}',
-'.rw-kpi.rw-row{display:flex;align-items:center;justify-content:space-between;gap:14px}',
-'.rw-kpi.rw-row em{margin-bottom:0}',
-'.rw-mini{display:flex;align-items:center;gap:11px}',
-'.rw-lb{font-size:12.5px;font-weight:600;color:var(--text-muted,#5f666d)}',
-'.rw-note{margin-top:20px;font-size:12.5px;color:var(--text-subtle,#7f858b);line-height:1.75;max-width:80ch}',
-'.rw-empty{font-size:12.5px;color:var(--text-subtle,#7f858b);padding:28px 0;text-align:center}',
-'@media(max-width:720px){.rw-hero{flex-direction:column;align-items:stretch}.rw-ctl{justify-content:space-between}.rw-ctl-txt{text-align:left}}'
+'.rw-ctl-card{background:var(--surface,#fff);border:1px solid var(--hairline,rgba(18,26,34,.13));border-radius:calc(var(--radius-base,.5rem)*2);box-shadow:var(--app-shadow-md,0 4px 16px rgba(0,0,0,.08));padding:20px 24px;margin-top:16px}',
+'.rw-desc{font-size:13.5px;color:var(--text-muted,#5f666d);line-height:1.65;max-width:80ch}',
+'.rw-ctl-row{display:flex;flex-wrap:wrap;gap:14px 36px;margin-top:16px}',
+'.rw-ctl-item{display:flex;align-items:center;gap:12px}',
+'.rw-ctl-item>b{font-size:13.5px;font-weight:700;white-space:nowrap}',
+'.rw-sw{display:flex;align-items:center;gap:10px}.rw-sw .cbi-checkbox{margin:0}',
+'.rw-lb{font-size:12.5px;color:var(--text-muted,#5f666d)}',
+'.rw-modes{display:flex;gap:10px}.rw-modes .btn{min-width:8em}',
+'.rw-about{margin-top:16px;font-size:12.5px;color:var(--text-subtle,#7f858b)}',
+'.rw-about summary{cursor:pointer;font-weight:600;color:var(--text-muted,#5f666d)}',
+'.rw-about p{margin:10px 0 0;line-height:1.75;max-width:80ch}',
+'@media(max-width:720px){.rw-strip{grid-template-columns:1fr 1fr}.rw-ctl-row{flex-direction:column;align-items:stretch}.rw-spark{width:100%}}'
 ].join('\n');
 
 return view.extend({
@@ -1051,6 +1065,8 @@ return view.extend({
 		var self = this;
 		this.st = st || { load: {} };
 		this.range = '2h';
+		this.histAt = Date.now();
+		this.hist = []; this.histConn = []; this.connByT = {}; this.spark = []; this.fw = [];
 		this.parseHist(this.st);
 
 		/* ── 页头 ── */
@@ -1065,23 +1081,52 @@ return view.extend({
 			this.tagEl
 		]);
 
-		/* ── 主控卡：硬件加速开关 ──
-		   开关一律用 LuCI 标准组件 ui.Checkbox（渲染 .cbi-checkbox），
-		   外观交给主题，不自造控件。 */
-		this.cbRun = new ui.Checkbox('1', { 'id': 'rw-cb-run' });
-		var runNode = this.cbRun.render();
-		runNode.addEventListener('widget-change', L.bind(function () { this.toggleRun(); }, this));
-		this.lbRun = E('span');
-		this.descEl = E('p', { 'class': 'rw-desc' });
-		var hero = E('section', { 'class': 'rw-hero' }, [
-			E('div', { 'class': 'rw-hero-info' }, [ E('h2', {}, _('引擎控制')), this.descEl ]),
-			E('div', { 'class': 'rw-ctl' }, [
-				E('span', { 'class': 'rw-ctl-txt' }, [ E('b', {}, _('硬件加速')), this.lbRun ]),
-				E('div', { 'class': 'rw-sw' }, [ runNode ])
-			])
+		/* ── 状态条：四个关键读数（em 标签 + 数值行 .rw-v + 小字行 .rw-sub）── */
+		/* 加速连接数：ECM 经 NSS 加速的连接条数（debugfs 计数器）。
+		   这是判断"NSS 到底有没有在干活"最直接的指标 —— 负载百分比在
+		   低流量时可能长时间贴 0，而连接数一旦有流量就会上去。
+		   ECM 未加载时取不到值，显示 "—"（不是 0）。 */
+		this.connEl = E('b', {}, '—');
+		this.connSubEl = E('div', { 'class': 'rw-sub' }, '—');
+		var statConn = E('div', { 'class': 'rw-stat' }, [
+			E('em', {}, _('加速连接')),
+			E('div', { 'class': 'rw-v' }, [ this.connEl, E('u', {}, _('条')) ]),
+			this.connSubEl
 		]);
 
-		/* ── 图表卡 ── */
+		/* 硬件转发吞吐：fwbytes 是 NSS IPv4 节点的累计字节数，速率由前端按
+		   真实时间戳差分得出（pushFw/fwRate），对驱动统计的推送周期不敏感。 */
+		this.fwEl = E('b', {}, '—');
+		this.fwUnitEl = E('u');
+		this.fwSubEl = E('div', { 'class': 'rw-sub' }, '');
+		var statFw = E('div', { 'class': 'rw-stat' }, [
+			E('em', {}, _('硬件转发吞吐')),
+			E('div', { 'class': 'rw-v' }, [ this.fwEl, this.fwUnitEl ]),
+			this.fwSubEl
+		]);
+
+		this.nowEl = E('b', {}, '—');
+		this.sparkSvg = sx('svg', { 'viewBox': '0 0 160 36', 'class': 'rw-spark' });
+		var statNow = E('div', { 'class': 'rw-stat' }, [
+			E('em', {}, _('核心负载')),
+			E('div', { 'class': 'rw-v' }, [ this.nowEl, E('u', {}, '%') ]),
+			this.sparkSvg
+		]);
+
+		this.freqEl = E('span', {}, '—');
+		this.freqSubEl = E('div', { 'class': 'rw-sub' }, '');
+		var statFreq = E('div', { 'class': 'rw-stat' }, [
+			E('em', {}, _('NSS 频率')),
+			E('div', { 'class': 'rw-v' }, [ this.freqEl, E('u', {}, 'MHz') ]),
+			this.freqSubEl
+		]);
+
+		var strip = E('section', { 'class': 'rw-strip' }, [ statConn, statFw, statNow, statFreq ]);
+
+		/* 状态一致性提示条：apply() 按状态填充；无提示时整体隐藏（CSS :empty）*/
+		this.hintWrap = E('div', { 'class': 'rw-hints' });
+
+		/* ── 历史趋势卡：负载 + 连接数上下两图，共用时间轴，十字线联动 ── */
 		this.segEl = E('div', { 'class': 'rw-seg' });
 		/* ★ 不用 ui.createHandlerFn(fn) 包匿名函数：该工厂内部依赖
 		   `arguments[args.length].currentTarget`（见 luci-base 的 ui.js），
@@ -1107,33 +1152,52 @@ return view.extend({
 			}, _(RANGES[r])));
 		});
 
-		this.svg = sx('svg', { 'viewBox': '0 0 940 238', 'preserveAspectRatio': 'none', 'class': 'rw-svg' });
+		/* 负载图不画时间刻度（B=10 让给曲线）；时间轴画在下方连接数图（B=26），
+		   两图 x 向共用同一时间域（draw() 里统一算 xOfT），十字线天然对齐。 */
+		this.svg = sx('svg', { 'viewBox': '0 0 940 190', 'height': 190, 'class': 'rw-svg' });
+		this.svgConn = sx('svg', { 'viewBox': '0 0 940 150', 'height': 150, 'class': 'rw-svg' });
 		this.tipT = E('span', { 'class': 'rw-tip-t' });
 		this.tipV = E('span', { 'class': 'rw-tip-v' });
+		this.tipConnT = E('span', { 'class': 'rw-tip-t' });
+		this.tipConnV = E('span', { 'class': 'rw-tip-v' });
 		this.tip = E('div', { 'class': 'rw-tip' }, [ this.tipT, this.tipV ]);
+		this.tipConn = E('div', { 'class': 'rw-tip' }, [ this.tipConnT, this.tipConnV ]);
 		this.wrap = E('div', { 'class': 'rw-wrap' }, [ this.svg, this.tip ]);
+		this.wrapConn = E('div', { 'class': 'rw-wrap' }, [ this.svgConn, this.tipConn ]);
 
-		this.nowEl = E('b', {}, '—');
-		this.nowLbl = E('span', {}, _('当前'));
 		this.footEl = E('span');
+		this.footConnEl = E('span');
 		var chart = E('section', { 'class': 'rw-chart' }, [
 			E('div', { 'class': 'rw-ch-head' }, [
-				E('div', {}, [
-					E('h2', {}, _('NSS 核心负载')),
-					E('div', { 'class': 'rw-ch-val' }, [ this.nowEl, E('u', {}, '%'), this.nowLbl ])
-				]),
+				E('h2', {}, _('历史趋势')),
 				this.segEl
 			]),
-			this.wrap,
-			E('div', { 'class': 'rw-ch-foot' }, [ this.footEl, E('span', {}, _('RRD 历史 · tmpfs')) ])
+			E('div', { 'class': 'rw-pane' }, [
+				E('h3', {}, _('NSS 核心负载')),
+				this.wrap
+			]),
+			E('div', { 'class': 'rw-pane' }, [
+				E('h3', {}, _('加速连接数')),
+				this.wrapConn
+			]),
+			E('div', { 'class': 'rw-ch-foot' }, [ this.footEl, this.footConnEl, E('span', {}, _('RRD 历史 · tmpfs')) ])
 		]);
 
-		/* ── KPI：频率档位 / 频率 / 开机自启 ──
-		   不用「调频模式(Auto/Fixed)」：上游 qca-nss-pbuf 的
-		   apply_nss_config() 开机把 dev.nss.clock.auto_scale 固定写 0
-		   （锁频），这是其 pbuf/N2H offload profile 的前提，本页不该
-		   反着改它。故只提供上游 nss_freq 支持的两个锁频档。 */
-		this.freqEl = E('span', {}, '—');
+		/* ── 控制卡（图表下方）：引擎开关 / 开机自启 / 频率档位 ──
+		   开关一律用 LuCI 标准组件 ui.Checkbox（渲染 .cbi-checkbox），外观交给主题。
+		   不用「调频模式(Auto/Fixed)」：上游 qca-nss-pbuf 的 apply_nss_config() 开机
+		   把 dev.nss.clock.auto_scale 固定写 0（锁频），这是其 pbuf/N2H offload
+		   profile 的前提，本页不该反着改它。故只提供上游 nss_freq 的两个锁频档。 */
+		this.cbRun = new ui.Checkbox('1', { 'id': 'rw-cb-run' });
+		var runNode = this.cbRun.render();
+		runNode.addEventListener('widget-change', L.bind(function () { this.toggleRun(); }, this));
+		this.lbRun = E('span', { 'class': 'rw-lb' });
+		this.descEl = E('p', { 'class': 'rw-desc' });
+
+		this.cbAuto = new ui.Checkbox('1', { 'id': 'rw-cb-auto' });
+		var autoNode = this.cbAuto.render();
+		autoNode.addEventListener('widget-change', L.bind(function () { this.toggleAuto(); }, this));
+		this.lbAuto = E('span', { 'class': 'rw-lb' });
 
 		/* 频率档位按钮：走上游 /usr/bin/nss_freq（写 proc + 存 UCI，重启仍生效）。
 		   mid = 748.8MHz（上游默认）／ high = 1497.6MHz。
@@ -1163,28 +1227,20 @@ return view.extend({
 			self.modeEl.appendChild(btn);
 		});
 
-		this.cbAuto = new ui.Checkbox('1', { 'id': 'rw-cb-auto' });
-		var autoNode = this.cbAuto.render();
-		autoNode.addEventListener('widget-change', L.bind(function () { this.toggleAuto(); }, this));
-		this.lbAuto = E('span', { 'class': 'rw-lb' });
-
-		/* 加速连接数：ECM 经 NSS 加速的连接条数（debugfs 计数器）。
-		   这是判断"NSS 到底有没有在干活"最直接的指标 —— 负载百分比在
-		   低流量时可能长时间贴 0，而连接数一旦有流量就会上去。
-		   ECM 未加载时取不到值，显示 "—"（不是 0）。 */
-		this.connEl = E('b', {}, '—');
-
-		var kpis = E('section', { 'class': 'rw-kpis' }, [
-			E('div', { 'class': 'rw-kpi' }, [ E('em', {}, _('频率档位')), this.modeEl ]),
-			E('div', { 'class': 'rw-kpi' }, [ E('em', {}, _('NSS 频率')),
-				E('div', { 'class': 'rw-v' }, [ this.freqEl, E('u', {}, 'MHz') ]) ]),
-			E('div', { 'class': 'rw-kpi' }, [ E('em', {}, _('加速连接数')),
-				E('div', { 'class': 'rw-v' }, [ this.connEl, E('u', {}, _('条')) ]) ]),
-			E('div', { 'class': 'rw-kpi rw-row' }, [ E('em', {}, _('开机自启')),
-				E('div', { 'class': 'rw-sw' }, [ this.lbAuto, autoNode ]) ])
+		var ctlCard = E('section', { 'class': 'rw-ctl-card' }, [
+			this.descEl,
+			E('div', { 'class': 'rw-ctl-row' }, [
+				E('div', { 'class': 'rw-ctl-item' }, [ E('b', {}, _('硬件加速')), this.lbRun, runNode ]),
+				E('div', { 'class': 'rw-ctl-item' }, [ E('b', {}, _('开机自启')), this.lbAuto, autoNode ]),
+				E('div', { 'class': 'rw-ctl-item' }, [ E('b', {}, _('频率档位')), this.modeEl ])
+			])
 		]);
 
-		var note = E('p', { 'class': 'rw-note' }, _('上图为 NSS 引擎的核心负载（%），不是流量速率：空闲时贴近 0 属正常，有大流量经过加速路径时才会抬升。要确认加速是否在工作，看「加速连接数」更直接。停用 NSS 后直连流量回退内核软转发，bandix 的统计会变准确（NSS 加速的流量不计入其统计），但吞吐下降。防火墙页的「路由 / NAT 卸载」请保持「无」——NSS 独立工作，软件卸载会与之冲突。'));
+		/* ── 说明折叠块（默认收起）── */
+		var about = E('details', { 'class': 'rw-about' }, [
+			E('summary', {}, _('关于 NSS 加速')),
+			E('p', {}, _('上图为 NSS 引擎的核心负载（%），不是流量速率：空闲时贴近 0 属正常，有大流量经过加速路径时才会抬升。要确认加速是否在工作，看「加速连接数」更直接。停用 NSS 后直连流量回退内核软转发，bandix 的统计会变准确（NSS 加速的流量不计入其统计），但吞吐下降。防火墙页的「路由 / NAT 卸载」请保持「无」——NSS 独立工作，软件卸载会与之冲突。「硬件转发吞吐」取自 NSS IPv4 节点累计字节数的增速，即经硬件加速路径转发的 IPv4 流量（上下行合计）；由页面打开后的采样差分得出，不是网口总速率。'))
+		]);
 
 		this.apply();
 		this.draw();
@@ -1192,26 +1248,117 @@ return view.extend({
 
 		poll.add(L.bind(function () { return this.refresh(); }, this), 5);
 
-		return E('div', { 'class': 'rw-root' }, [ E('style', {}, CSS), header, hero, chart, kpis, note ]);
+		return E('div', { 'class': 'rw-root' }, [ E('style', {}, CSS), header, strip, this.hintWrap, chart, ctlCard, about ]);
 	},
 
-	parseHist: function (st) {
-		this.hist = [];
-		if (!st || !st.hist) return;
-		/* 按最后一个冒号切分：rrdtool 的 "<ts>: <val>" 与任何多余分隔符都能容错 */
-		st.hist.split(',').forEach(L.bind(function (seg) {
+	parseSeries: function (str, clamp100) {
+		/* 按最后一个冒号切分：rrdtool 的 "<ts>: <val>" 与任何多余分隔符都能容错。
+		   str 缺失/为空 → 返回 null：调用方据此保留旧序列。 */
+		if (!str) return null;
+		var out = [];
+		str.split(',').forEach(function (seg) {
 			var i = seg.lastIndexOf(':');
 			if (i < 1) return;
 			var t = parseInt(seg.substring(0, i), 10);
 			var v = parseFloat(seg.substring(i + 1));
 			if (isFinite(t) && isFinite(v))
-				this.hist.push({ t: t, v: Math.max(0, Math.min(100, v)) });
-		}, this));
+				out.push({ t: t, v: clamp100 ? Math.max(0, Math.min(100, v)) : Math.max(0, v) });
+		});
+		return out;
+	},
+
+	/* 双序列解析：hist（负载，钳 0~100）与 hist_conn（连接数，只钳非负）。
+	   字段缺失时清空对应序列 —— 与旧版一致：错误态不能拿着旧曲线假装没出事。
+	   （live 轮询不带历史行，refresh 只在全量时调本函数，故历史不会被动清。） */
+	parseHist: function (st) {
+		this.hist = this.parseSeries(st && st.hist, true) || [];
+		var c = this.parseSeries(st && st.hist_conn, false) || [];
+		this.histConn = c;
+		this.connByT = {};
+		for (var i = 0; i < c.length; i++) this.connByT[c[i].t] = c[i].v;
+	},
+
+	/* 60 秒实时走势：每次成功的实时读取入列一个点（上限 12 ≈ 60 秒）。
+	   非数字（debugfs 不可用/读取失败）不入列 —— 曲线少一个点，不会错位。 */
+	pushSpark: function (v) {
+		if (typeof v !== 'number' || !isFinite(v)) return;
+		(this.spark || (this.spark = [])).push(Math.max(0, Math.min(100, v)));
+		if (this.spark.length > 12) this.spark.shift();
+	},
+	drawSpark: function () {
+		while (this.sparkSvg.firstChild) this.sparkSvg.removeChild(this.sparkSvg.firstChild);
+		var a = this.spark || [], n = a.length; if (!n) return;
+		var xOf = function (i) { return 3 + 154 * i / 11; };
+		var yOf = function (v) { return 31 - 26 * v / 100; };
+		if (n >= 2) {
+			var pts = a.map(function (v, i) { return xOf(i).toFixed(1) + ',' + yOf(v).toFixed(1); }).join(' ');
+			this.sparkSvg.appendChild(sx('polyline', { points: pts, fill: 'none', stroke: 'var(--brand,#0085b5)',
+				'stroke-width': 1.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+		}
+		this.sparkSvg.appendChild(sx('circle', { cx: xOf(n - 1), cy: yOf(a[n - 1]), r: 2.4, fill: 'var(--brand,#0085b5)' }));
+	},
+
+	/* 硬件转发吞吐：保留最近 5 个样本（约 20 秒），取跨度 ≥ 8 秒的最早样本差分
+	   （页面打开后约 10 秒出第一个读数）。取不到（非数字/计数回退）→ 清空
+	   重新累积，不拿新旧计数做差。 */
+	pushFw: function (raw) {
+		var b = (typeof raw === 'string' && /^\d+$/.test(raw)) ? Number(raw) : NaN;
+		if (!isFinite(b) || b < 0) { this.fw = []; return; }
+		(this.fw || (this.fw = [])).push({ t: Date.now() / 1000, b: b });
+		while (this.fw.length > 5) this.fw.shift();
+	},
+	fwRate: function () {
+		var a = this.fw || [], n = a.length; if (n < 2) return null;
+		var now = a[n - 1].t, ref = null;
+		for (var i = 0; i < n - 1; i++) if (now - a[i].t >= 8) { ref = a[i]; break; }
+		if (!ref) return null;
+		var dt = now - ref.t, db = a[n - 1].b - ref.b;
+		if (dt <= 0) return null;
+		if (db < 0) { this.fw = []; return null; }
+		var mbps = db * 8 / dt / 1e6;
+		if (mbps >= 1000) return { v: (mbps / 1000).toFixed(2), u: 'Gbps' };
+		if (mbps >= 10) return { v: mbps.toFixed(0), u: 'Mbps' };
+		if (mbps >= 1) return { v: mbps.toFixed(2), u: 'Mbps' };
+		if (mbps >= 0.005) return { v: (mbps * 1000).toFixed(0), u: 'Kbps' };
+		return { v: '0', u: 'Kbps' };
+	},
+	fmtBytes: function (b) {
+		if (b >= 1e12) return (b / 1e12).toFixed(2) + ' TB';
+		if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+		if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
+		return Math.round(b / 1e3) + ' KB';
 	},
 
 	live: function () {
 		var k = Object.keys(this.st.load || {});
 		return k.length ? parseFloat(this.st.load[k[0]]) : null;
+	},
+
+	/* 状态一致性提示：只提示不代改（不弹窗、不动任何配置）。
+	   返回 [级别, 文本] 数组；由 renderHints 渲染进页头下方的提示条。 */
+	hints: function (st) {
+		var out = [], run = (st.ecm === 'running'), auto = (st.autostart === '1');
+		if (st.stats === 'error')
+			out.push(['danger', _('读取 NSS 状态失败，下方数值可能已过期。请检查本页访问权限，或稍后刷新重试。')]);
+		if (run && !auto)
+			out.push(['warn', _('加速正在运行，但未开启开机自启 —— 重启后不会自动加速。')]);
+		if (!run && auto)
+			out.push(['warn', _('加速已停用，但开机自启仍开着 —— 重启后会恢复加速。')]);
+		if (run && st.stats === 'unavailable')
+			out.push(['warn', _('加速已启用，但 NSS 统计接口不可用（驱动未就绪）。重启设备后若仍如此，请检查 qca-nss-drv 是否加载。')]);
+		if (run && (st.conns === undefined || st.conns === ''))
+			out.push(['warn', _('加速已启用，但读不到加速连接数（ECM 未加载）。请在下方停用后再启用一次。')]);
+		return out;
+	},
+	renderHints: function (st) {
+		var hs = this.hints(st), w = this.hintWrap;
+		while (w.firstChild) w.removeChild(w.firstChild);
+		hs.forEach(function (h) {
+			w.appendChild(E('div', { 'class': 'rw-hint', 'data-level': h[0] }, [
+				E('b', {}, h[0] === 'danger' ? _('故障') : _('注意')),
+				E('span', {}, h[1])
+			]));
+		});
 	},
 
 	/* 状态 → UI */
@@ -1241,34 +1388,67 @@ return view.extend({
 		this.lbAuto.textContent = auto ? _('已启用') : _('已关闭');
 
 		this.freqEl.textContent = st.freq || '—';
+		this.freqSubEl.textContent = _('当前档位 %s').format(cur === 'high' ? 'high · 1497.6 MHz' : 'mid · 748.8 MHz');
 
 		/* 连接数取不到（ECM 未加载）时显示 "—"：显示 0 会被误读为
 		   "加速正常但没有连接"，而实情可能是加速根本没在跑。 */
 		this.connEl.textContent = (st.conns === undefined || st.conns === '') ? '—' : st.conns;
+		this.connSubEl.textContent = (st.conns_tcp && st.conns_udp && st.conns_other)
+			? 'TCP ' + st.conns_tcp + ' · UDP ' + st.conns_udp + ' · 其它 ' + st.conns_other : '—';
+
+		if (st.fwbytes === undefined || st.fwbytes === '') {
+			this.fwEl.textContent = '—'; this.fwUnitEl.textContent = ''; this.fwSubEl.textContent = _('统计节点不可用');
+		} else {
+			var fw = this.fwRate();
+			this.fwEl.textContent = (fw === null) ? '—' : fw.v;
+			this.fwUnitEl.textContent = (fw === null) ? '' : fw.u;
+			this.fwSubEl.textContent = _('NSS IPv4 累计 %s').format(this.fmtBytes(Number(st.fwbytes)));
+		}
 
 		var lv = this.live();
 		this.nowEl.textContent = (lv === null) ? '—' : lv.toFixed(1);
+
+		this.renderHints(st);
+		this.drawSpark();
 	},
 
-	/* 画主图。
-	   ★ 分两层：draw() 负责清空 svg 并【重建后补挂悬停层】，drawPlot() 只
+	/* 画双图。
+	   ★ 分两层：draw() 负责清空 svg 并【重建后补挂悬停层】，drawPlot()/drawConn() 只
 	     负责画图。原因：bindHover() 创建的准星(cross)与圆点(dot)也是 svg
 	     的子节点，若 draw() 清空后不补挂，首次轮询（5 秒）一过它们就从
 	     DOM 里消失 —— 悬停十字线永远不会再出现，且不报任何错（实测
 	     svg 子节点 27 → 25）。 */
 	draw: function () {
+		var h = this.hist, c = this.histConn;
+		/* 两图共用同一个时间轴域：负载序列为准，为空时退连接数序列。
+		   x 按【时间戳】线性映射（xOfT）—— 两条序列缺点后点数不等，
+		   按索引映射会错位，十字线也对不齐。 */
+		var t0 = h.length ? h[0].t : (c.length ? c[0].t : 0);
+		var t1 = h.length ? h[h.length - 1].t : (c.length ? c[c.length - 1].t : 0);
+		this.t0 = t0; this.t1 = t1;
+		this.xOfT = function (t) { return 56 + 870 * (t1 > t0 ? (t - t0) / (t1 - t0) : 0.5); };
+
 		var svg = this.svg;
 		while (svg.firstChild) svg.removeChild(svg.firstChild);
 		this.drawPlot(svg);
 		if (this.cross) svg.appendChild(this.cross);
 		if (this.dot) svg.appendChild(this.dot);
+
+		var svgConn = this.svgConn;
+		while (svgConn.firstChild) svgConn.removeChild(svgConn.firstChild);
+		this.drawConn(svgConn);
+		if (this.crossConn) svgConn.appendChild(this.crossConn);
+		if (this.dotConn) svgConn.appendChild(this.dotConn);
 	},
 
 	drawPlot: function (svg) {
-		var W = 940, H = 238, L = 44, R = 14, T = 14, B = 30;
+		var self = this, h = this.hist, geom;
+		var W = 940, H = 190, L = 56, R = 14, T = 12, B = 10;
 
-		var h = this.hist, n = h.length;
-		this.geom = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, t0: n ? h[0].t : 0, t1: n ? h[n - 1].t : 0 };
+		var n = h.length;
+		geom = self.geom = { W: W, H: H, L: L, R: R, T: T, B: B, n: n,
+			xOf: function (i) { return self.xOfT(h[i].t); },
+			yOf: function (v) { return T + (H - T - B) * (1 - v / 100); } };
 		if (!n) {
 			var t0 = sx('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle',
 				'font-size': '13', fill: 'var(--text-subtle,#7f858b)' });
@@ -1281,14 +1461,12 @@ return view.extend({
 					? _('NSS 统计不可用：debugfs 无 cpu_load_ubi（驱动未就绪或未加载）')
 					: _('暂无历史数据（首次采集需等待约 30 秒）');
 			svg.appendChild(t0);
-			this.footEl.textContent = '';
+			self.footEl.textContent = '';
 			return;
 		}
-		var denom = Math.max(n - 1, 1);
-		var xOf = this.geom.xOf = function (i) { return L + (W - L - R) * i / denom; };
-		var yOf = this.geom.yOf = function (v) { return T + (H - T - B) * (1 - v / 100); };
+		var xOf = geom.xOf, yOf = geom.yOf;
 
-		/* Y 轴网格 + 刻度 */
+		/* Y 轴网格 + 刻度。时间刻度移到下方连接数图（两图共用一条时间轴）。 */
 		[0, 25, 50, 75, 100].forEach(function (v) {
 			var y = yOf(v);
 			svg.appendChild(sx('line', { x1: L, x2: W - R, y1: y, y2: y,
@@ -1301,21 +1479,6 @@ return view.extend({
 			svg.appendChild(t);
 		});
 
-		/* 时间轴（5 刻度）。n<2 时不画：idx 恒为 0，5 个标签会叠在同一 x。 */
-		for (var i = 0; n >= 2 && i < 5; i++) {
-			var frac = i / 4, idx = Math.round(frac * (n - 1));
-			var x = xOf(idx);
-			svg.appendChild(sx('line', { x1: x, x2: x, y1: T, y2: H - B,
-				stroke: 'var(--hairline,rgba(18,26,34,.13))', 'stroke-width': 1,
-				'stroke-dasharray': '1 3', 'stroke-opacity': .7 }));
-			var lt = sx('text', { x: x, y: H - B + 16,
-				'text-anchor': frac < .05 ? 'start' : frac > .95 ? 'end' : 'middle',
-				'font-family': 'var(--font-mono,monospace)', 'font-size': '10.5',
-				fill: 'var(--text-subtle,#7f858b)' });
-			lt.textContent = fmtTime(h[idx].t, this.range);
-			svg.appendChild(lt);
-		}
-
 		/* 单点：monotone() 在 n<2 时返回空串，会让面积路径退化成
 		   " LNaN,… LNaN,… Z" 这类非法坐标（实测），整条曲线画不出来。
 		   此时改画一个点 + 数值，位置取绘图区水平居中。 */
@@ -1327,7 +1490,7 @@ return view.extend({
 				fill: 'var(--brand,#0085b5)' });
 			lbl0.textContent = h[0].v.toFixed(1) + ' %';
 			svg.appendChild(lbl0);
-			this.footEl.textContent = _('仅 1 个采样点 · %s').format(_(LABEL[this.range] || ''));
+			self.footEl.textContent = _('仅 1 个采样点 · %s').format(_(LABEL[this.range] || ''));
 			return;
 		}
 
@@ -1342,67 +1505,198 @@ return view.extend({
 		defs.appendChild(lg);
 		svg.appendChild(defs);
 
-		var xs = h.map(function (_, k) { return xOf(k); });
+		var xs = h.map(function (_, k) { return geom.xOf(k); });
 		var ys = h.map(function (d) { return yOf(d.v); });
 		var dline = monotone(xs, ys);
-		svg.appendChild(sx('path', { d: dline + ' L' + xOf(n - 1) + ',' + (H - B) + ' L' + xOf(0) + ',' + (H - B) + ' Z', fill: 'url(#' + gid + ')' }));
+		svg.appendChild(sx('path', { d: dline + ' L' + geom.xOf(n - 1) + ',' + (H - B) + ' L' + geom.xOf(0) + ',' + (H - B) + ' Z', fill: 'url(#' + gid + ')' }));
 		svg.appendChild(sx('path', { d: dline, fill: 'none', stroke: 'var(--brand,#0085b5)',
 			'stroke-width': 2.3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
 			'stroke-opacity': off ? '.42' : '1' }));
 
 		/* 端点 */
-		svg.appendChild(sx('circle', { cx: xOf(n - 1), cy: ys[n - 1], r: 8,
+		svg.appendChild(sx('circle', { cx: geom.xOf(n - 1), cy: ys[n - 1], r: 8,
 			fill: 'var(--brand,#0085b5)', 'fill-opacity': .18 }));
-		svg.appendChild(sx('circle', { cx: xOf(n - 1), cy: ys[n - 1], r: 3.6,
+		svg.appendChild(sx('circle', { cx: geom.xOf(n - 1), cy: ys[n - 1], r: 3.6,
 			fill: 'var(--brand,#0085b5)' }));
 
 		/* 页脚统计 */
 		var sum = 0, mx = -Infinity, mn = Infinity;
 		h.forEach(function (d) { sum += d.v; if (d.v > mx) mx = d.v; if (d.v < mn) mn = d.v; });
-		this.footEl.textContent = _('均 %s%% · 峰 %s%% · 谷 %s%%').format((sum / n).toFixed(1), mx.toFixed(0), mn.toFixed(0))
+		self.footEl.textContent = _('均 %s%% · 峰 %s%% · 谷 %s%%').format((sum / n).toFixed(1), mx.toFixed(0), mn.toFixed(0))
 			+ ' · ' + _(LABEL[this.range] || '');
+	},
+
+	/* 连接数图：计数是阶跃量 → 直线折线 + 浅色面积，不做插值；
+	   时间刻度画在这张图下沿（负载图让出 B，两图共用一条时间轴）。 */
+	drawConn: function (svg) {
+		var self = this, c = this.histConn, geom;
+		var W = 940, H = 150, L = 56, R = 14, T = 12, B = 26;
+		var n = c.length;
+
+		/* Y 上界取「好看的」整数：步长从 1/2/5×10^k 里挑，上界=步长的整数倍，
+		   让 5 条网格线（含 0）的标签都是整齐的数。 */
+		function niceStep(raw) {
+			var e = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), m = raw / e;
+			return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
+		}
+		var mx = 0;
+		c.forEach(function (d) { if (d.v > mx) mx = d.v; });
+		var top = 1;
+		if (mx > 0) { var step = niceStep(mx / 3); top = step * Math.ceil(mx / step); }
+		geom = self.geomConn = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, top: top,
+			xOf: function (i) { return self.xOfT(c[i].t); },
+			yOf: function (v) { return T + (H - T - B) * (1 - v / top); } };
+
+		/* 空态（文案按序判断：失败 / 已停用 / 还没采到） */
+		if (!n) {
+			var t0 = sx('text', { x: W / 2, y: 75, 'text-anchor': 'middle',
+				'font-size': '13', fill: 'var(--text-subtle,#7f858b)' });
+			t0.textContent = (this.st.stats === 'error')
+				? _('读取 NSS 状态失败（详见页面通知）')
+				: (this.st.ecm !== 'running')
+					? _('加速已停用：无加速连接')
+					: _('暂无连接数历史（刷入本版本后约 30 秒开始采集）');
+			svg.appendChild(t0);
+			self.footConnEl.textContent = '';
+			return;
+		}
+		var xOf = geom.xOf, yOf = geom.yOf;
+
+		/* 网格：5 条，与负载图 0/25/50/75/100 的视觉节奏一致；标签在右侧 */
+		for (var k = 0; k <= 4; k++) {
+			var v = top * k / 4, y = yOf(v);
+			svg.appendChild(sx('line', { x1: L, x2: W - R, y1: y, y2: y,
+				stroke: 'var(--hairline,rgba(18,26,34,.13))', 'stroke-width': 1,
+				'stroke-dasharray': v === 0 ? '0' : '1 3' }));
+			var t = sx('text', { x: W - R + 6, y: y + 3.5, 'text-anchor': 'start',
+				'font-family': 'var(--font-mono,monospace)', 'font-size': '10.5',
+				fill: 'var(--text-subtle,#7f858b)' });
+			t.textContent = fmtCount(v);
+			svg.appendChild(t);
+		}
+
+		/* 时间刻度（从负载图移来）：时间戳取负载序列、x 用统一时间域；
+		   负载序列为空（n<2）时不画 —— idx 恒为 0，5 个标签会叠在同一 x。 */
+		var h = this.hist, hn = h.length;
+		for (var i = 0; hn >= 2 && i < 5; i++) {
+			var frac = i / 4, idx = Math.round(frac * (hn - 1));
+			var x = self.geom.xOf(idx);
+			svg.appendChild(sx('line', { x1: x, x2: x, y1: T, y2: H - B,
+				stroke: 'var(--hairline,rgba(18,26,34,.13))', 'stroke-width': 1,
+				'stroke-dasharray': '1 3', 'stroke-opacity': .7 }));
+			var lt = sx('text', { x: x, y: H - B + 16,
+				'text-anchor': frac < .05 ? 'start' : frac > .95 ? 'end' : 'middle',
+				'font-family': 'var(--font-mono,monospace)', 'font-size': '10.5',
+				fill: 'var(--text-subtle,#7f858b)' });
+			lt.textContent = fmtTime(h[idx].t, this.range);
+			svg.appendChild(lt);
+		}
+
+		/* 单点：与负载图同款（点 + 数值标签） */
+		if (n < 2) {
+			var cx0 = (L + W - R) / 2, cy0 = yOf(c[0].v);
+			svg.appendChild(sx('circle', { cx: cx0, cy: cy0, r: 4.5, fill: 'var(--success,#004f3e)' }));
+			var lbl0 = sx('text', { x: cx0, y: cy0 - 12, 'text-anchor': 'middle',
+				'font-family': 'var(--font-mono,monospace)', 'font-size': '12',
+				fill: 'var(--success,#004f3e)' });
+			lbl0.textContent = Math.round(c[0].v) + ' 条';
+			svg.appendChild(lbl0);
+			self.footConnEl.textContent = '';
+			return;
+		}
+
+		var ptsArr = c.map(function (d, i2) { return xOf(i2).toFixed(1) + ',' + yOf(d.v).toFixed(1); });
+		var yBase = (H - B).toFixed(1);
+		var area = 'M' + ptsArr[0].split(',')[0] + ',' + yBase + ' L' + ptsArr.join(' L') +
+			' L' + ptsArr[n - 1].split(',')[0] + ',' + yBase + ' Z';
+		svg.appendChild(sx('path', { d: area, fill: 'var(--success,#004f3e)', 'fill-opacity': .10 }));
+		svg.appendChild(sx('polyline', { points: ptsArr.join(' '), fill: 'none',
+			stroke: 'var(--success,#004f3e)', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+
+		/* 末点 */
+		svg.appendChild(sx('circle', { cx: geom.xOf(n - 1), cy: yOf(c[n - 1].v), r: 3.6,
+			fill: 'var(--success,#004f3e)' }));
+
+		/* 页脚统计 */
+		var sum = 0, mv = 0;
+		c.forEach(function (d) { sum += d.v; if (d.v > mv) mv = d.v; });
+		self.footConnEl.textContent = _('连接 均 %s · 峰 %s 条').format((sum / n).toFixed(0), mv.toFixed(0));
 	},
 
 	/* 悬浮读数。
 	   cross/dot 挂在 this 上：draw() 每次重建 svg 后会按引用补挂回去，
-	   否则首次轮询(5s)一过悬停准星就消失。 */
+	   否则首次轮询(5s)一过悬停准星就消失。
+	   两图各挂 mousemove：鼠标 x → 时间戳 → 在负载序列上找最近样本，
+	   再由 hoverAt() 把两个十字线摆到同一 x（可测试性：测试直接调 hoverAt）。 */
 	bindHover: function () {
-		var self = this, wrap = this.wrap, svg = this.svg;
-		var cross = this.cross = sx('line', { y1: 0, y2: 0, stroke: 'var(--brand,#0085b5)', 'stroke-width': 1,
+		var self = this;
+		this.cross = sx('line', { y1: 0, y2: 0, stroke: 'var(--brand,#0085b5)', 'stroke-width': 1,
 			'stroke-dasharray': '3 3', 'stroke-opacity': .55, visibility: 'hidden' });
-		var dot = this.dot = sx('circle', { r: 4, fill: 'var(--brand,#0085b5)', stroke: 'var(--surface,#fff)',
+		this.dot = sx('circle', { r: 4, fill: 'var(--brand,#0085b5)', stroke: 'var(--surface,#fff)',
 			'stroke-width': 2, visibility: 'hidden' });
-		svg.appendChild(cross);
-		svg.appendChild(dot);
+		this.svg.appendChild(this.cross);
+		this.svg.appendChild(this.dot);
 
-		function clear() {
-			self.tip.classList.remove('on');
-			cross.setAttribute('visibility', 'hidden');
-			dot.setAttribute('visibility', 'hidden');
+		this.crossConn = sx('line', { y1: 0, y2: 0, stroke: 'var(--success,#004f3e)', 'stroke-width': 1,
+			'stroke-dasharray': '3 3', 'stroke-opacity': .55, visibility: 'hidden' });
+		this.dotConn = sx('circle', { r: 4, fill: 'var(--success,#004f3e)', stroke: 'var(--surface,#fff)',
+			'stroke-width': 2, visibility: 'hidden' });
+		this.svgConn.appendChild(this.crossConn);
+		this.svgConn.appendChild(this.dotConn);
+
+		function pxOf(ev, wrapEl) {
+			var r = wrapEl.firstChild.getBoundingClientRect();
+			return (ev.clientX - r.left) / r.width * 940;
 		}
+		function onMove(wrapEl) {
+			return function (ev) {
+				if (!self.geom || !self.geom.n) return;
+				var px = pxOf(ev, wrapEl);
+				var tt = self.t0 + (px - 56) / 870 * (self.t1 - self.t0);
+				self.hoverAt(nearestIndex(self.hist, tt), wrapEl, px);
+			};
+		}
+		function clear() {
+			self.hideMark(self.cross, self.dot);
+			self.hideMark(self.crossConn, self.dotConn);
+			self.tip.classList.remove('on');
+			self.tipConn.classList.remove('on');
+		}
+		this.wrap.addEventListener('mousemove', onMove(this.wrap));
+		this.wrapConn.addEventListener('mousemove', onMove(this.wrapConn));
+		this.wrap.addEventListener('mouseleave', clear);
+		this.wrapConn.addEventListener('mouseleave', clear);
+	},
 
-		wrap.addEventListener('mousemove', function (ev) {
-			var g = self.geom;
-			if (!g || !g.n) return;
-			var r = svg.getBoundingClientRect();
-			var px = (ev.clientX - r.left) / r.width * g.W;
-			var frac = (px - g.L) / (g.W - g.L - g.R);
-			var i = Math.max(0, Math.min(g.n - 1, Math.round(frac * (g.n - 1))));
-			var d = self.hist[i];
-			var x = g.xOf(i), y = g.yOf(d.v);
-			cross.setAttribute('x1', x); cross.setAttribute('x2', x);
-			cross.setAttribute('y1', g.T); cross.setAttribute('y2', g.H - g.B);
-			cross.setAttribute('visibility', 'visible');
-			dot.setAttribute('cx', x); dot.setAttribute('cy', y);
-			dot.setAttribute('visibility', 'visible');
-			self.tipT.textContent = fmtTime(d.t, self.range);
-			self.tipV.textContent = d.v.toFixed(1) + ' %';
-			var left = Math.min(Math.max(px / g.W * r.width - 52, 4), r.width - 116);
-			self.tip.style.left = left + 'px';
-			self.tip.style.top = Math.max(y / g.H * r.height - 62, 2) + 'px';
-			self.tip.classList.add('on');
-		});
-		wrap.addEventListener('mouseleave', clear);
+	/* 双图联动：i = 负载序列下标，wrapEl = 触发悬停的图（决定点亮哪个气泡）。
+	   连接数侧没有同刻样本（时间戳对不上）时只隐藏自己那一侧的标记。 */
+	hoverAt: function (i, wrapEl, px) {
+		var g = this.geom; if (!g || !g.n) return;
+		var d = this.hist[i], x = g.xOf(i);
+		this.showMark(this.cross, this.dot, x, g.yOf(d.v), g.T, g.H - g.B);
+		var cv = this.connByT[d.t];
+		if (cv !== undefined && this.geomConn) this.showMark(this.crossConn, this.dotConn, x, this.geomConn.yOf(cv), this.geomConn.T, this.geomConn.H - this.geomConn.B);
+		else this.hideMark(this.crossConn, this.dotConn);
+		var line = d.v.toFixed(1) + ' %' + (cv !== undefined ? '  ·  ' + Math.round(cv) + ' 条' : '');
+		this.tipT.textContent = this.tipConnT.textContent = fmtTime(d.t, this.range);
+		this.tipV.textContent = this.tipConnV.textContent = line;
+		var tip = (wrapEl === this.wrapConn) ? this.tipConn : this.tip;
+		var y = (wrapEl === this.wrapConn && cv !== undefined) ? this.geomConn.yOf(cv) : g.yOf(d.v);
+		var vh = (wrapEl === this.wrapConn) ? 150 : 190;
+		var rect = wrapEl.firstChild.getBoundingClientRect();
+		tip.style.left = Math.min(Math.max(px / 940 * rect.width - 52, 4), rect.width - 116) + 'px';
+		tip.style.top = Math.max(y / vh * rect.height - 62, 2) + 'px';
+		this.tip.classList.toggle('on', wrapEl === this.wrap);
+		this.tipConn.classList.toggle('on', wrapEl === this.wrapConn);
+	},
+	showMark: function (cross, dot, x, y, top, bottom) {
+		cross.setAttribute('x1', x); cross.setAttribute('x2', x);
+		cross.setAttribute('y1', top); cross.setAttribute('y2', bottom);
+		cross.setAttribute('visibility', 'visible');
+		dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('visibility', 'visible');
+	},
+	hideMark: function (cross, dot) {
+		cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden');
 	},
 
 	/* 切时间范围 */
@@ -1415,6 +1709,7 @@ return view.extend({
 		});
 		return readStatus(r).then(function (st) {
 			self.st = st;
+			self.histAt = Date.now();
 			self.parseHist(st);
 			self.apply();
 			self.draw();
@@ -1459,11 +1754,15 @@ return view.extend({
 		});
 	},
 
+	/* 轮询：每 5 秒一次 live（只出实时字段，不 fork rrdtool）；
+	   距上次全量 ≥ 30 秒（= RRD 步长）才重新取历史。 */
 	refresh: function () {
-		var self = this;
-		return readStatus(this.range).then(function (st) {
+		var self = this, full = (Date.now() - this.histAt >= 30000);
+		return readStatus(full ? this.range : 'live').then(function (st) {
 			self.st = st;
-			self.parseHist(st);
+			if (full) { self.histAt = Date.now(); self.parseHist(st); }
+			self.pushSpark(self.live());
+			self.pushFw(self.st.fwbytes);
 			self.apply();
 			self.draw();
 		});

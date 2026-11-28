@@ -102,10 +102,10 @@ CONFIG_PACKAGE_kmod-usb-uhci=n
 CONFIG_PACKAGE_kmod-veth=n
 CONFIG_PACKAGE_kmod-wireguard=y
 CONFIG_PACKAGE_kmod-mmc=y
-# kmod-sdhci / kmod-sdhci-msm：6.18 基座树内已无这两个 kmod 包（eMMC 驱动
-# 随 target 内置：config-6.18 里 CONFIG_MMC_SDHCI_MSM=y），写 =y 会被
-# verify-key-configs 判 MISS。内核自带无需包。
-# CONFIG_PACKAGE_kmod-sdhci=y
+CONFIG_PACKAGE_kmod-sdhci=y
+# kmod-sdhci-msm：6.18 基座树内已无此包定义（other.mk 只有 kmod-sdhci；eMMC
+# 控制器驱动随 target 内置：config-6.18 里 CONFIG_MMC_SDHCI_MSM=y），写 =y
+# 会被 verify-key-configs 判 MISS。内核自带无需包。
 # CONFIG_PACKAGE_kmod-sdhci-msm=y
 CONFIG_PACKAGE_kmod-fs-ntfs3=y
 #组件调整

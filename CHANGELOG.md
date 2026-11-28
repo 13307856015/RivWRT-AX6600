@@ -295,8 +295,9 @@ kernel-version.mk、feeds.conf.default 等）**全部 md5 相同**。
   `96-rivwrt-fullcone` 改为检测 `/lib/modules/$(uname -r)/nft_fullcone.ko` 存在
   才设 `firewall.@defaults[0].fullcone`（模块缺失时强设会让 fw4 渲染的 fullcone
   表达式加载失败；上游补丁落地后自动生效，无需再改）。
-- **kmod-sdhci / kmod-sdhci-msm MISS**：6.18 树内已无这两个 kmod 包，eMMC 驱动随
-  target 内置（`CONFIG_MMC_SDHCI_MSM=y`）。Config 死行注释停用。
+- **kmod-sdhci-msm MISS**：6.18 树内已无此包定义（`other.mk` 仅剩 `kmod-sdhci`，
+  保留不动），eMMC 控制器驱动随 target 内置（`CONFIG_MMC_SDHCI_MSM=y`）。
+  Config 死行注释停用。
 
 ---
 

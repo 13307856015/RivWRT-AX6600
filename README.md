@@ -75,7 +75,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 | **bandix-plus 流量统计** | [timsaya/openwrt-bandix-plus](https://github.com/timsaya/openwrt-bandix-plus) + [前端](https://github.com/timsaya/luci-app-bandix-plus) | eBPF 旁路观察（见[使用注意](#使用注意)） |
 | **daede 透明代理** | [kenzok8/openwrt-daede](https://github.com/kenzok8/openwrt-daede) | dae eBPF 内核 + daed + 统一管理页 |
 | **partexp 分区管理** | [sirpdboy/luci-app-partexp](https://github.com/sirpdboy/luci-app-partexp) | Web 一键格式化/扩容/挂载 |
-| **wolultra 网络唤醒** | [ones20250/packages](https://github.com/ones20250/packages) | 上游 wolplus 继任包 |
+| **luci-app-wolultra 网络唤醒** | [ones20250/packages](https://github.com/ones20250/packages) | 上游 wolplus 继任包（上游已删后端包，现基于 feeds etherwake） |
 | **ksmbd 文件共享** | 上游 feeds | 内核态 SMB，替换基座 Samba4（省 34MB） |
 | **NSS 加速管理页** | 本项目自建 `luci-app-rivwrt-nss` | 仪表台：状态条四格 + 负载/连接数双图联动（2h/12h/1d/1w）+ 60s 实时走势 + 硬件转发吞吐 + 引擎开关/自启/频率档位 |
 | **mwan3 多 WAN** | [dl12345/mwan3](https://github.com/dl12345/mwan3) + [界面](https://github.com/dl12345/luci-app-mwan3) | 双宽带负载均衡/故障切换（**nftables 版 3.6.12**，见下方说明） |

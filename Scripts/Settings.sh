@@ -807,6 +807,7 @@ cat > $PKGDIR/root/usr/share/rpcd/acl.d/luci-app-rivwrt-nss.json <<'EOF'
 				"file": [ "exec" ]
 			},
 			"file": {
+				"/usr/libexec/rivwrt/nss-status live": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status 2h": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status 12h": [ "exec" ],
@@ -820,6 +821,7 @@ cat > $PKGDIR/root/usr/share/rpcd/acl.d/luci-app-rivwrt-nss.json <<'EOF'
 				"rc": [ "init" ]
 			},
 			"file": {
+				"/usr/libexec/rivwrt/nss-status live": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status 2h": [ "exec" ],
 				"/usr/libexec/rivwrt/nss-status 12h": [ "exec" ],
@@ -1476,9 +1478,10 @@ EOF
 cat > $PKGDIR/root/usr/libexec/rivwrt/nss-status <<'EOF'
 #!/bin/sh
 # RivWRT NSS 状态采集：输出 key=value 供 LuCI 页面解析
-# 用法：nss-status [range]   range ∈ 2h|12h|1d|1w（默认 2h，仅影响 history 段）
+# 用法：nss-status [range]   range ∈ live|2h|12h|1d|1w（live=仅实时；默认 2h）
 # 输出字段与页面消费点一一对应：ecm / autostart / freq / freqlevel / stats /
-# load_<n> / hist。不输出页面不读的字段（此前多输出 ts、freqmode、histrange，
+# load_<n> / conns / conns_tcp / conns_udp / conns_other / fwbytes / hist /
+# hist_conn。不输出页面不读的字段（此前多输出 ts、freqmode、histrange，
 # 属死代码：freqmode 恒为 Fixed——上游 qca-nss-pbuf 开机就把 auto_scale 锁 0，
 # 页面也已不再展示 Auto/Fixed）。
 
@@ -1572,22 +1575,59 @@ case "$C" in
 	*) echo "conns=$C" ;;
 esac
 
+# ── 连接类型明细（tcp / udp / other）──
+# connection_count_simple 由 ecm_db_connection.c 的 snprintf("tcp %d udp %d other %d total %d\n")
+# 生成；三项逐字段校验为纯数字才输出，格式不符整段不输出（页面显示 —）。
+echo "$(cat /sys/kernel/debug/ecm/ecm_db/connection_count_simple 2>/dev/null)" | awk '{
+	for (i = 1; i < NF; i++) v[$i] = $(i + 1)
+} END {
+	if ("tcp" in v && "udp" in v && "other" in v &&
+	    v["tcp"] ~ /^[0-9]+$/ && v["udp"] ~ /^[0-9]+$/ && v["other"] ~ /^[0-9]+$/)
+		printf "conns_tcp=%s\nconns_udp=%s\nconns_other=%s\n", v["tcp"], v["udp"], v["other"]
+}'
+
+# ── 硬件转发字节（供前端差分成吞吐）──
+# nss-drv 把每个 NSS 节点的统计放在 /sys/kernel/debug/qca-nss-drv/stats/<node>（mode 0400，
+# 本脚本由 rpcd 以 root 执行）。ipv4 节点的 ipv4_rx_byts 是经 NSS IPv4 节点转发的
+# 累计字节数 —— 被加速的连接走这里，未被加速的流量走内核栈、不经过该节点。
+# 行格式来自 nss_stats_print()："\t<node>_<stat><对齐空格>= <值> <类型>"；字段名表
+# nss_strings_stats_node[] 用的是缩写（rx_pkts / rx_byts / tx_pkts / tx_byts）；
+# nonzero_stats_print 默认 0（值为 0 的行照常输出）；若被置 1，值为 0 的行整行不出现 →
+# 解析不到即视为取不到，不能当 0。
+FB=$(awk '$1 == "ipv4_rx_byts" && $2 == "=" && $3 ~ /^[0-9]+$/ { print $3; exit }' \
+	/sys/kernel/debug/qca-nss-drv/stats/ipv4 2>/dev/null)
+case "$FB" in
+	''|*[!0-9]*) : ;;
+	*) echo "fwbytes=$FB" ;;
+esac
+
 # ── 历史序列（RRD；需 rrdtool1 包）──
 RANGE="${1:-2h}"
+# live：只出实时字段，跳过 rrdtool（页面每 5 秒轮询用；历史每 30 秒才取一次）
+[ "$RANGE" = "live" ] && RANGE=""
 case "$RANGE" in
 	12h) SPAN=43200 ;;
 	1d)  SPAN=86400 ;;
 	1w)  SPAN=604800 ;;
 	*)   SPAN=7200 ;;
 esac
-RRD=$(ls /tmp/rrd/*/nss-load/gauge-core0.rrd 2>/dev/null | head -1)
-if [ -n "$RRD" ] && [ -x /usr/bin/rrdtool ]; then
+# 两条 RRD 由同一 collectd 实例、同一 Interval 生成，步长一致 → 时间戳天然对齐。
+fetch_hist() {	# $1=RRD 相对路径（相对 /tmp/rrd/<host>/）  输出 "ts:val,…"（无数据则空）
+	local rrd
+	rrd=$(ls /tmp/rrd/*/"$1" 2>/dev/null | head -1)
+	[ -n "$rrd" ] || return 0
 	# rrdtool fetch 输出为 "<时间戳>: <值>"（$1 自带尾冒号）；必须去掉，
-	# 否则拼出 "ts::v" 双冒号，前端 split(':') 得 3 段而整体丢弃（实测
+	# 否则拼出 "ts::v" 双冒号，前端 lastIndexOf(':') 取到的值为空（实测
 	# 历史点解析数恒为 0 → 图表永空）。-nan（无数据）被正则排除。
-	H=$(/usr/bin/rrdtool fetch "$RRD" AVERAGE -s "NOW-$SPAN" -e NOW 2>/dev/null | \
-		awk '/^[0-9]+:/ { t = $1; sub(/:$/, "", t); v = $2; if (v ~ /^[0-9.eE+-]+$/) printf "%s:%.1f,", t, v }')
-	[ -n "$H" ] && echo "hist=${H%,}"
+	/usr/bin/rrdtool fetch "$rrd" AVERAGE -s "NOW-$SPAN" -e NOW 2>/dev/null | \
+		awk '/^[0-9]+:/ { t = $1; sub(/:$/, "", t); v = $2; if (v ~ /^[0-9.eE+-]+$/) printf "%s:%.1f,", t, v }' | \
+		sed 's/,$//'
+}
+if [ -n "$RANGE" ]; then
+	H=$(fetch_hist "nss-load/gauge-core0.rrd")
+	[ -n "$H" ] && echo "hist=$H"
+	HC=$(fetch_hist "nss-conn/gauge-accelerated.rrd")
+	[ -n "$HC" ] && echo "hist_conn=$HC"
 fi
 exit 0
 EOF
@@ -1831,7 +1871,7 @@ NSSCOLLECT="./package/base-files/files/usr/libexec/rivwrt/nss-collectd.sh"
 mkdir -p "$(dirname "$NSSCOLLECT")"
 cat > "$NSSCOLLECT" <<'RIVWRT_NSSCOLLECT'
 #!/bin/sh
-# 采集 NSS 核心负载，输出 collectd exec 协议（PUTVAL）。
+# 采集 NSS 核心负载与加速连接数，输出 collectd exec 协议（PUTVAL）。
 #
 # ★ 常驻循环，不退出：collectd exec 插件把 STDERR 接到管道，程序一旦退出
 #   （或重定向 fd2）该管道即 EOF，被判为异常并记日志：
@@ -1855,6 +1895,7 @@ cat > "$NSSCOLLECT" <<'RIVWRT_NSSCOLLECT'
 # IPQ6010 是四核 A53，但该统计文件只报告 Core 0；awk 按 `Core N:` 逐核输出，
 # 多核同样适用。
 F=/sys/kernel/debug/qca-nss-drv/stats/cpu_load_ubi
+ECM=/sys/kernel/debug/ecm/ecm_db/connection_count
 INTERVAL="${COLLECTD_INTERVAL:-30}"
 case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=30 ;; esac
 # collectd exec 协议要求每行：PUTVAL <host>/<plugin>/<type>-<instance> interval=<秒> <时间>:<值>
@@ -1871,6 +1912,12 @@ while :; do
 			has_core && /%/ { gsub("%", "", $2); print "PUTVAL " host "/nss-load/gauge-core" core " interval=" iv " N:" $2; has_core = 0 }
 		' "$F"
 	fi
+	# 加速连接数：ECM 未加载时文件不存在 → 不输出（RRD 留空洞，而不是记 0）
+	C=$(cat "$ECM" 2>/dev/null)
+	case "$C" in
+		''|*[!0-9]*) : ;;
+		*) printf 'PUTVAL %s/nss-conn/gauge-accelerated interval=%s N:%s\n' "$HOST" "$INTERVAL" "$C" ;;
+	esac
 	sleep "$INTERVAL"
 done
 RIVWRT_NSSCOLLECT

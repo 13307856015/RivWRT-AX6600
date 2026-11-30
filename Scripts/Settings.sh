@@ -583,9 +583,9 @@ fi
 # 实测把 board.json 写成 lan / wan / wan2 三角色后，卡片会正确列出 5 个端口
 # （lan1 lan3 lan4 wan1 wan2）—— 与 `ls /sys/class/net` 一致。
 #
-# 配套：uci-defaults 的 98-rivwrt-net-fix 会把 board.json 归一化成同样的三角色
-# 形态（lan 用 ports 数组、wan/wan2 各用 device），避免同一端口既出现在某角色的
-# ports 里、又作为独立角色出现而重复显示。
+# 形态保证：编译期补丁过的 02_network 会让 board.d 生成同样的三角色形态
+# （lan 用 ports 数组、wan/wan2 各用 device），新基座每次启动都从它重新生成
+# board.json，无需运行时再改；98-rivwrt-net-fix 里的 board.json 重写段已随之删除。
 # -------------------------------------------------------
 LUCI_RPCD_PLUGIN=$(find_in_feed 'luci-base[/\\]root[/\\]usr[/\\]share[/\\]rpcd[/\\]ucode[/\\]' 'luci')
 if [ -n "$LUCI_RPCD_PLUGIN" ]; then

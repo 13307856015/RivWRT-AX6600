@@ -4,7 +4,7 @@
 
 **AX6600 雅典娜 · 个人定制固件**
 
-*编译机制基于 [ones20250/Openwrt-AX6600](https://github.com/ones20250/Openwrt-AX6600) · 源码基座 [PurpleRed-River/immortalwrt](https://github.com/PurpleRed-River/immortalwrt)*
+*编译机制基于 [ones20250/Openwrt-AX6600](https://github.com/ones20250/Openwrt-AX6600) · 源码基座 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt)（main，上游直连）*
 
 `IPQ6010` `12M+2G` `1G RAM` `128G eMMC` `NSS 加速` `dae eBPF` `kernel 6.18`
 
@@ -147,15 +147,18 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 
 | Workflow | 用途 |
 |---|---|
-| `QCA-ALL` | 正式编译（源码：PurpleRed-River/immortalwrt main） |
+| `QCA-ALL` | 正式编译（源码：VIKINGYFY/immortalwrt main，上游直连） |
 | `WRT-TEST` | 仅生成 `.config`（几分钟，验证配置） |
 | `WRT-PKG-TEST` | 单包链编译验证（快速定位组件问题） |
 
-> **源码基座说明**：`PurpleRed-River/immortalwrt` 是 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt)
-> 的 fork（VIKINGYFY 又是 [immortalwrt/immortalwrt](https://github.com/immortalwrt/immortalwrt) 的 fork），
-> 提供 qualcommax/ipq60xx 高通平台支持与无线 regdb 调整（删 CN/US 的 DFS、提功率）。
-> 换源时确认三者中任意一个的 HEAD 即可 —— 本固件依赖的树内内容（设备 DTS、NSS 驱动、
-> regdb patch、`nss_freq`/`nss_diag`）都在这条 fork 链上，且 `Settings.sh` 的每处 sed
+> **源码基座说明**：编译直接使用上游 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt)
+> 的 `main`（VIKINGYFY 是 [immortalwrt/immortalwrt](https://github.com/immortalwrt/immortalwrt) 的 fork），
+> 它提供 qualcommax/ipq60xx 高通平台支持与无线 regdb 调整（删 CN/US 的 DFS、提功率）。
+> 自建仓库 `PurpleRed-River/immortalwrt` 是这条链的**备份镜像**（需手动 Sync fork，
+> 不参与编译）；`ones20250/immortalwrt_ipq` 的 `owrt` 分支是上游配置仓库当前所用，
+> 但该分支已无 NSS/ECM，本固件不跟随（见 `Config/dae-config.dae` 与计划说明）。
+> 换源时确认基座 HEAD 即可 —— 本固件依赖的树内内容（设备 DTS、NSS 驱动、
+> regdb patch、`nss_freq`/`nss_diag`）都在这条链上，且 `Settings.sh` 的每处 sed
 > 目标都有对应断言，若不匹配会直接报错而非静默失效。
 
 - 固件命名：`RivWRT-时间-ipq60xx-jdcloud_re-cs-02-squashfs-factory/sysupgrade.bin`

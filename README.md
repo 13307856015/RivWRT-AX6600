@@ -168,6 +168,34 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 ## 📖 使用指南
 
 <details>
+<summary><b>dae 透明代理（出厂骨架配置 + DNS 死锁说明）</b></summary>
+
+固件自带一份修正过的 dae 配置骨架：仓库里的
+[`Config/dae-config.dae`](Config/dae-config.dae)。刷机后整段粘贴到
+**服务 → daede → 配置**，改两处即可用：
+
+1. `subscription` 里的占位符换成你的真实订阅链接；
+2. `group.airport` 的 `filter` 关键字（`'香港'`）换成你订阅里的实际节点关键字
+   （或删掉 `filter` 行启用全部节点）。
+
+**这份骨架与随手从网上抄的配置差在哪**（2026-09 实测踩过的坑）：
+
+| 写法 | 常见抄法 | 骨架做法 | 原因 |
+|---|---|---|---|
+| 国外 DNS 上游 | `tcp+udp://dns.google:53`（域名） | `tcp+udp+8.8.8.8:53`（**IP**） | 域名形式需要先解析它自己，而这条解析会被路由规则送进代理分组——代理没通时形成死循环，**所有节点探测失败、机场分组永远为空**（报 `no dialer in this group`） |
+| DNS 兜底 | 只有国外上游 | `alidns: udp+223.5.5.5:53` 直连兜底 + `qname(geosite:cn) -> alidns` | 国内域名必须用国内 DNS 才解析出就近 CDN；国外 DNS 不通时国内解析不受牵连 |
+| 节点探测 DNS | 默认（国外） | `udp_check_dns: '223.5.5.5:53'` | 机场节点域名国内外解析结果可能不同；用国内 DNS 探测才能拿到真实入口 IP |
+| 双 WAN 出口 | `wan_interface: auto` | `wan_interface: wan1,wan2` | auto 可能只认一条出口 |
+
+**DNS 工作方式**（`dial_mode: domain` 下）：dnsmasq 仍是唯一监听 53 的服务器
+（缓存 + 局域网主机名），dae 的 eBPF 按目的端口 53 劫持**出站查询**，
+按 `dns.routing` 选上游解析，并记录「域名 ↔ IP」映射——后续连接按这条映射做
+域名级分流（国内域名解析出就近 CDN 且直连走 NSS；国外域名送进代理的是域名本身，
+由代理服务器在墙外解析，因此 DNS 污染不影响代理流量）。
+
+</details>
+
+<details>
 <summary><b>多 WAN（双宽带负载均衡 / 故障切换）</b></summary>
 
 固件已装 **mwan3 3.6.12**（nftables 版）+ 其 LuCI 界面。界面有**两个入口**：
@@ -213,7 +241,8 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 
 - **NSS**：直连流量由硬件转发，ECM 在连接建立时只需一次确定的路由决策，与 mwan3 不冲突。
 - **dae**：其配置里 `wan_interface` 默认是 `auto`，**双 WAN 下建议显式写成
-  `wan_interface: wan1, wan2`**，否则 dae 可能只认一条出口。
+  `wan_interface: wan1,wan2`**（出厂骨架 `Config/dae-config.dae` 已按此写好），
+  否则 dae 可能只认一条出口。
   dae 的 eBPF 分流与 mwan3 的 fwmark 标记理论上是两个维度（前者"走不走代理"、
   后者"走哪条宽带"），若实测有冲突，调整 mwan3 的 `mmx_mask`（默认 `0x3F00`）。
 

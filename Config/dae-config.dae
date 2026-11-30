@@ -1,0 +1,82 @@
+# ============================================================================
+# RivWRT dae 出厂骨架配置
+# ----------------------------------------------------------------------------
+# 用法（固件刷机后）：
+#   LuCI → 服务 → daede → 配置，把本文件【整段】粘贴覆盖，然后：
+#   1. 把 subscription 里两处『粘贴你的订阅链接』换成真实订阅
+#   2. 保存 → 重启 daed
+# 本骨架已内置 DNS 死锁修复（2026-09 实测问题）：
+#   · 国外上游用 IP 形式 8.8.8.8（不用 dns.google 域名，避免自举解析死锁）
+#   · alidns 直连兜底，DNS 上游查询不再被路由进代理分组
+#   · udp_check_dns 用国内 DNS（机场节点域名国内外解析不同时不至于全 dead）
+# ============================================================================
+
+global {
+	log_level: warn
+	tproxy_port: 12345
+	allow_insecure: false
+	check_interval: 30s
+	check_tolerance: 50ms
+	# 本设备：内网口是 br-lan（含 lan1/lan3/lan4 与全部无线）；上行 wan1、wan2
+	lan_interface: br-lan
+	wan_interface: wan1,wan2
+	# 节点连通性探测：URL 经节点访问，DNS 用国内（见 README/死锁修复说明）
+	udp_check_dns: '223.5.5.5:53'
+	tcp_check_url: 'http://cp.cloudflare.com,1.1.1.1'
+	dial_mode: domain
+	sniffing_timeout: 100ms
+	auto_config_kernel_parameter: true
+}
+
+subscription {
+	# ↓↓↓ 两处都要换成你的真实订阅（同一机场可重复；多机场再加一行命名区分）
+	my_sub_a: '粘贴你的订阅链接'
+	my_sub_b: '粘贴你的订阅链接'
+}
+
+dns {
+	upstream {
+		# 国内直连上游：国内域名必须用国内 DNS 才能解析出就近 CDN
+		alidns: 'udp+223.5.5.5:53'
+		# 国外上游：★ 必须用 IP 形式 —— 域名形式（如 dns.google）的自举解析
+		# 会被路由进代理分组，代理未通时形成死锁，节点全部 dead
+		googledns: 'tcp+udp+8.8.8.8:53'
+	}
+	routing {
+		request {
+			# 国内域名用阿里解析（就近 CDN），其余用 Google
+			qname(geosite:cn) -> alidns
+			fallback: googledns
+		}
+	}
+}
+
+group {
+	# 分组名 airport 与下方 routing 的 -> airport 对应；改名要两边同步。
+	# filter 按节点名关键字筛选，把『香港家宽』换成你订阅里的实际关键字；
+	# 也可以删掉 filter 行用全部节点：filter: subtag(my_sub_a)
+	airport {
+		policy: fixed(0)
+		filter: subtag(my_sub_a) && name(keyword: '香港')
+	}
+}
+
+routing {
+	# 组播/本地/私有地址永远直连
+	dip(224.0.0.0/3, 'ff00::/8') -> direct
+	dip(geoip:private) -> direct
+
+	# 国内域名与国内 IP 直连（走 NSS 硬件加速）
+	domain(geosite:cn) -> direct
+	dip(geoip:cn) -> direct
+
+	# 已知代理域名显式走代理（可按需增删）
+	domain(geosite:github) -> airport
+
+	# 其余国外域名走代理，兜底也走代理
+	domain(geosite:geolocation-!cn) -> airport
+	fallback: airport
+
+	# 可选：禁 QUIC 省 CPU 与内存（视频站会回退 TCP，无感知）
+	# l4proto(udp) && dport(443) -> block
+}

@@ -78,6 +78,10 @@ apply_sed_to_matches "./feeds/luci/modules/luci-mod-status/" "10_system.js" "s/(
 # 形态，故命中断言按 SSID_UC 校验。
 SSID_UC=$(printf '%s' "$WRT_SSID" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
 SSID_SED=$(printf '%s' "$SSID_UC" | sed -e 's/[\\&]/\\&/g' -e 's/#/\\#/g')
+# WiFi 密码：出厂默认 Riv123456（公开仓库，与 root 同码，README 已注明）；同走两层转义
+WRT_WORD="${WRT_WORD:-Riv123456}"
+WORD_UC=$(printf '%s' "$WRT_WORD" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
+WORD_SED=$(printf '%s' "$WORD_UC" | sed -e 's/[\\&]/\\&/g' -e 's/#/\\#/g')
 
 WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 if [ -f "$WIFI_UC" ]; then
@@ -106,11 +110,11 @@ if [ -f "$WIFI_UC" ]; then
 	# 功率：生成器完全不输出 txpower 行，此处插入（保持 US 上限 24dBm）
 	sed -i "s#^set \${s}\.country=.*#set \${s}.country='US'\nset \${s}.txpower='24'#" "$WIFI_UC"
 
-	# 加密：生成器默认 psk2+ccmp + 密码 12345678，改为开放。
+	# 加密与密码：出厂默认 WPA2-PSK（密码 Riv123456，见 README）。
 	# ★ 必须编译期设定 —— 只靠 init.d 会因时序问题失效，且升级场景绝不能
 	#   覆盖用户改过的名称与密码（见下方无线看护 init.d）。
-	sed -i "s#^set \${si}\.encryption=.*#set \${si}.encryption='none'#" "$WIFI_UC"
-	sed -i "s#^set \${si}\.key=.*#set \${si}.key=''#" "$WIFI_UC"
+	sed -i "s#^set \${si}\.encryption=.*#set \${si}.encryption='psk2'#" "$WIFI_UC"
+	sed -i "s#^set \${si}\.key=.*#set \${si}.key='$WORD_SED'#" "$WIFI_UC"
 
 	# —— 命中断言：上游模板一变，sed 静默不命中会导致三频 SSID 回退、加密回退
 	# 默认密码，编译零告警 —— 任一不满足即报错终止。
@@ -119,14 +123,32 @@ if [ -f "$WIFI_UC" ]; then
 	grep -qF "substr(phy.path, 0, 9) == 'platform/' ? 'HE160' : 'HE80'" "$WIFI_UC" || { echo "RivWRT: ERROR - htmode 注入未命中" >&2; exit 1; }
 	grep -qF "set \${s}.country='US'" "$WIFI_UC" || { echo "RivWRT: ERROR - country 注入未命中" >&2; exit 1; }
 	grep -qF "set \${s}.txpower='24'" "$WIFI_UC" || { echo "RivWRT: ERROR - txpower 注入未命中" >&2; exit 1; }
-	grep -qF "set \${si}.encryption='none'" "$WIFI_UC" || { echo "RivWRT: ERROR - encryption 注入未命中" >&2; exit 1; }
-	grep -qF "set \${si}.key=''" "$WIFI_UC" || { echo "RivWRT: ERROR - key 注入未命中" >&2; exit 1; }
+	grep -qF "set \${si}.encryption='psk2'" "$WIFI_UC" || { echo "RivWRT: ERROR - encryption 注入未命中" >&2; exit 1; }
+	grep -qF "set \${si}.key='$WORD_UC'" "$WIFI_UC" || { echo "RivWRT: ERROR - key 注入未命中" >&2; exit 1; }
 	# 模板仍提供 phy.path 字段（上游删除该字段时路径判定会失效）
 	grep -qF "if (!phy.path)" "$WIFI_UC" || { echo "RivWRT: ERROR - 模板缺少 phy.path 判定" >&2; exit 1; }
 
 	echo "RivWRT: per-band SSID + channel + htmode + country + txpower + encryption injected"
 else
 	echo "RivWRT: ERROR - 未找到 $WIFI_UC" >&2
+	exit 1
+fi
+
+# -------------------------------------------------------
+# RivWRT：root 密码出厂值（构建期写入 shadow，刷机即生效）
+# 出厂默认 Riv123456（与 WiFi 同码，公开仓库已在 README 明文记录，
+# 属用户决策）。用 openssl 生成 SHA512 哈希写进 /etc/shadow 的 root 行；
+# 哈希字符集为 [./0-9A-Za-z]，不含 sed 特殊字符与分隔符 |，可安全内插。
+# -------------------------------------------------------
+SHADOW_FILE="./package/base-files/files/etc/shadow"
+if [ -f "$SHADOW_FILE" ]; then
+	ROOT_HASH=$(openssl passwd -6 'Riv123456')
+	[ -n "$ROOT_HASH" ] || { echo "RivWRT: ERROR - 生成 root 密码哈希失败（openssl 不可用？）" >&2; exit 1; }
+	sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" "$SHADOW_FILE"
+	grep -qE '^root:\$6\$' "$SHADOW_FILE" || { echo "RivWRT: ERROR - root 密码写入 shadow 未命中" >&2; exit 1; }
+	echo "RivWRT: root 密码出厂值已写入（Riv123456）"
+else
+	echo "RivWRT: ERROR - 未找到 $SHADOW_FILE" >&2
 	exit 1
 fi
 
@@ -171,6 +193,7 @@ fi
 
 MIN_FREE_VAL=16384
 CONF_FILE="./package/base-files/files/etc/sysctl.conf"
+[ -f "$CONF_FILE" ] || { echo "RivWRT: ERROR - 未找到 $CONF_FILE" >&2; exit 1; }
 CURRENT_VAL=$(sed -n 's/^vm\.min_free_kbytes=\([0-9]\+\).*/\1/p' "$CONF_FILE")
 
 if [ -z "$CURRENT_VAL" ]; then

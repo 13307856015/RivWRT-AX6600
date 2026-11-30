@@ -156,7 +156,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 > 它提供 qualcommax/ipq60xx 高通平台支持与无线 regdb 调整（删 CN/US 的 DFS、提功率）。
 > 自建仓库 `PurpleRed-River/immortalwrt` 是这条链的**备份镜像**（需手动 Sync fork，
 > 不参与编译）；`ones20250/immortalwrt_ipq` 的 `owrt` 分支是上游配置仓库当前所用，
-> 但该分支已无 NSS/ECM，本固件不跟随（见 `Config/dae-config.dae` 与计划说明）。
+> 但该分支已无 NSS/ECM，本固件依赖 NSS 硬件加速，不跟随（见上方「固件特性」）。
 > 换源时确认基座 HEAD 即可 —— 本固件依赖的树内内容（设备 DTS、NSS 驱动、
 > regdb patch、`nss_freq`/`nss_diag`）都在这条链上，且 `Settings.sh` 的每处 sed
 > 目标都有对应断言，若不匹配会直接报错而非静默失效。

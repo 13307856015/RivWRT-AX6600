@@ -18,6 +18,8 @@ global {
 	check_interval: 30s
 	check_tolerance: 50ms
 	# 本设备：内网口是 br-lan（含 lan1/lan3/lan4 与全部无线）；上行 wan1、wan2
+	# ★ 未接第二条宽带时改成 wan_interface: wan1 —— wan2 出厂无地址（proto=none），
+	#   绑定无地址接口可能导致 dae 启动报错或反复重试
 	lan_interface: br-lan
 	wan_interface: wan1,wan2
 	# 节点连通性探测：URL 经节点访问，DNS 用国内（见 README/死锁修复说明）

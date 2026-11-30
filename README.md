@@ -185,7 +185,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 | 国外 DNS 上游 | `tcp+udp://dns.google:53`（域名） | `tcp+udp+8.8.8.8:53`（**IP**） | 域名形式需要先解析它自己，而这条解析会被路由规则送进代理分组——代理没通时形成死循环，**所有节点探测失败、机场分组永远为空**（报 `no dialer in this group`） |
 | DNS 兜底 | 只有国外上游 | `alidns: udp+223.5.5.5:53` 直连兜底 + `qname(geosite:cn) -> alidns` | 国内域名必须用国内 DNS 才解析出就近 CDN；国外 DNS 不通时国内解析不受牵连 |
 | 节点探测 DNS | 默认（国外） | `udp_check_dns: '223.5.5.5:53'` | 机场节点域名国内外解析结果可能不同；用国内 DNS 探测才能拿到真实入口 IP |
-| 双 WAN 出口 | `wan_interface: auto` | `wan_interface: wan1,wan2` | auto 可能只认一条出口 |
+| 双 WAN 出口 | `wan_interface: auto` | `wan_interface: wan1,wan2` | auto 可能只认一条出口；**未接第二条宽带时改回 `wan1`**（wan2 出厂无地址，绑定可能报错） |
 
 **DNS 工作方式**（`dial_mode: domain` 下）：dnsmasq 仍是唯一监听 53 的服务器
 （缓存 + 局域网主机名），dae 的 eBPF 按目的端口 53 劫持**出站查询**，

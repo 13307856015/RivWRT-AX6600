@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Projects
-        uses: actions/checkout@main
+        uses: actions/checkout@v4   # 不用 @main：漂浮引用会让上游任意新代码在本 job（actions: write）执行
 
       - name: Cache Clean
         run: gh cache delete --all

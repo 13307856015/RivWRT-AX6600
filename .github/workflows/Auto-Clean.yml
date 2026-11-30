@@ -16,7 +16,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Delete old Releases and Workflows
-        uses: ophub/delete-releases-workflows@main
+        # pin 到 commit SHA：@main 漂浮引用会让第三方仓库的任意新代码
+        # 在持有 contents/actions write 的 job 里执行（供应链风险）。
+        # 升级时手动核对 ophub/delete-releases-workflows 的新提交后改 SHA。
+        uses: ophub/delete-releases-workflows@f5873e66feb0a85460d7fbc073de6c89470e94d3
         with:
           gh_token: ${{secrets.GITHUB_TOKEN}}
           delete_releases: true

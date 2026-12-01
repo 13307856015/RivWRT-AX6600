@@ -77,7 +77,7 @@ jobs:
       cache_started: ${{steps.initialize-cache.outputs.cache_started}}
     steps:
       - name: Checkout Projects
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Initialization Environment
         env:
@@ -169,7 +169,7 @@ jobs:
       - name: Restore Build Cache
         id: check-cache
         if: env.WRT_TEST != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           # 缓存内容（ccache/宿主工具/工具链）与 profile 无关，PURE 和 PLUS 共享同一份，避免缓存翻倍挤占配额
           key: ${{env.WRT_CACHE_KEY}}
@@ -267,7 +267,7 @@ jobs:
 
       - name: Save Build Cache
         if: env.WRT_TEST != 'true' && success() && steps.check-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           key: ${{env.WRT_CACHE_KEY}}
           path: |
@@ -338,7 +338,7 @@ jobs:
       # 此时固件仍可从本 run 的 Artifacts 下载，不丢编译成果（1~2 小时）。
       - name: Upload Firmware Artifacts
         if: env.WRT_TEST != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{env.WRT_NAME}}-${{env.WRT_CONFIG}}-${{env.WRT_DATE}}
           path: ./wrt/upload/
@@ -349,7 +349,7 @@ jobs:
         # Release 创建可能因 GitHub API 故障失败（实测 500 连续三次）；
         # 产物已由上一步 Artifacts 留存，此处失败不阻塞 run（避免整轮判失败）。
         continue-on-error: true
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: ${{ env.WRT_CONFIG }}-${{ env.WRT_PROFILE }}-${{ env.WRT_INFO }}-${{ env.WRT_BRANCH }}-${{ env.WRT_DATE }}
           files: ./wrt/upload/*.*

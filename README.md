@@ -129,7 +129,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 | 管理地址 | `192.168.100.1` |
 | 主机名 | `RivWRT` |
 | 登录密码 | `Riv123456`（root，Web 与 SSH 同码；刷机后请修改） |
-| WiFi | 三 SSID 分频，WPA2-PSK 密码 `Riv123456`（见下） |
+| WiFi | 三 SSID 分频，WPA2/WPA3 混合（sae-mixed）密码 `Riv123456`（见下） |
 
 | SSID | 频段 | 信道 | 带宽 |
 |---|---|---|---|
@@ -137,7 +137,7 @@ sh  Scripts/rivwrt-wifi-test.sh   # 无线：三频参数固化与首启看护
 | `RivWRT-5.2G` | 5G 游戏段（4×4） | 44 | 160MHz |
 | `RivWRT-5.8G` | 5G 影音段 | 149 | 80MHz |
 
-通用：地区 US · 功率 24dBm（ones20250 官方推荐）· 加密 WPA2-PSK · 密码 `Riv123456`。
+通用：地区 US · 功率 24dBm（ones20250 官方推荐）· 加密 WPA2/WPA3 混合（sae-mixed）· 密码 `Riv123456`。
 默认值在编译期写入生成器模板（`Settings.sh`）；保留配置升级**不会覆盖**你在 LuCI 里改过的名称与密码。
 `rivwrt-wifi` 服务（S99）只在开机后把没广播起来的 AP 串行拉起，不修改任何用户参数。
 

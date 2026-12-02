@@ -113,7 +113,7 @@ if [ -f "$WIFI_UC" ]; then
 	# 加密与密码：出厂默认 WPA2-PSK（密码 Riv123456，见 README）。
 	# ★ 必须编译期设定 —— 只靠 init.d 会因时序问题失效，且升级场景绝不能
 	#   覆盖用户改过的名称与密码（见下方无线看护 init.d）。
-	sed -i "s#^set \${si}\.encryption=.*#set \${si}.encryption='psk2'#" "$WIFI_UC"
+	sed -i "s#^set \${si}\.encryption=.*#set \${si}.encryption='sae-mixed'#" "$WIFI_UC"
 	sed -i "s#^set \${si}\.key=.*#set \${si}.key='$WORD_SED'#" "$WIFI_UC"
 
 	# —— 命中断言：上游模板一变，sed 静默不命中会导致三频 SSID 回退、加密回退
@@ -123,7 +123,7 @@ if [ -f "$WIFI_UC" ]; then
 	grep -qF "substr(phy.path, 0, 9) == 'platform/' ? 'HE160' : 'HE80'" "$WIFI_UC" || { echo "RivWRT: ERROR - htmode 注入未命中" >&2; exit 1; }
 	grep -qF "set \${s}.country='US'" "$WIFI_UC" || { echo "RivWRT: ERROR - country 注入未命中" >&2; exit 1; }
 	grep -qF "set \${s}.txpower='24'" "$WIFI_UC" || { echo "RivWRT: ERROR - txpower 注入未命中" >&2; exit 1; }
-	grep -qF "set \${si}.encryption='psk2'" "$WIFI_UC" || { echo "RivWRT: ERROR - encryption 注入未命中" >&2; exit 1; }
+	grep -qF "set \${si}.encryption='sae-mixed'" "$WIFI_UC" || { echo "RivWRT: ERROR - encryption 注入未命中" >&2; exit 1; }
 	grep -qF "set \${si}.key='$WORD_UC'" "$WIFI_UC" || { echo "RivWRT: ERROR - key 注入未命中" >&2; exit 1; }
 	# 模板仍提供 phy.path 字段（上游删除该字段时路径判定会失效）
 	grep -qF "if (!phy.path)" "$WIFI_UC" || { echo "RivWRT: ERROR - 模板缺少 phy.path 判定" >&2; exit 1; }

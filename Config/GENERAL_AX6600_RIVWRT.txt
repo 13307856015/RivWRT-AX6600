@@ -67,10 +67,10 @@ CONFIG_PACKAGE_luci-app-daede=y
 # Podman 容器环境（连带 veth 内核支持，覆盖基座 kmod-veth=n）
 # 只装环境，不默认跑任何容器；容器数据建议落 eMMC 独立分区
 # -----------------
-CONFIG_PACKAGE_podman=y
+CONFIG_PACKAGE_podman=n
 # compose 编排（CLI 使用：podman-compose up -d）
-CONFIG_PACKAGE_podman-compose=y
-CONFIG_PACKAGE_kmod-veth=y
+CONFIG_PACKAGE_podman-compose=n
+CONFIG_PACKAGE_kmod-veth=n
 
 # -----------------
 # IPv6（基座 ImmortalWrt 默认已含，显式声明保证开启）

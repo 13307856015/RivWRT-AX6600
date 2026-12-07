@@ -128,7 +128,9 @@ UPDATE_PACKAGE() {
 # 另有 luci-app-vantage-aps / -tailscale / -traffic 三个可选扩展（不需要，不提取）。
 # 故用 pkg-exact 精确提取这两个目录；主题自带 root/etc/uci-defaults/30_luci-theme-vantage
 # 注册并激活，默认主题的兜底钉死见 Settings.sh。
-UPDATE_PACKAGE "vantage" "anothaDev/luci-theme-vantage" "main" "pkg-exact" "luci-theme-vantage luci-app-vantage"
+# 注：UPDATE_PACKAGE 会把第 1 个参数也放进精确匹配清单，故第一个名字必须是仓库里
+# 真实存在的子目录（这里 luci-theme-vantage），额外子包走第 5 个参数。
+UPDATE_PACKAGE "luci-theme-vantage" "anothaDev/luci-theme-vantage" "main" "pkg-exact" "luci-app-vantage"
 
 # RivWRT：LED 点阵屏控制器 —— 使用上游树内官方版
 # （package/emortal/luci-app-athena-led，ones20250 官方固件同款，自带预编译二进制零下载）。

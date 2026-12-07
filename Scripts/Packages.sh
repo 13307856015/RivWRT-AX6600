@@ -3,19 +3,18 @@
 # 由 WRT-CORE.yml 在 Custom Packages 阶段调用（cwd = wrt/package/）
 #
 # 组件（无条件注入，RIVWRT profile）：
-#   aurora        eamonxg/luci-theme-aurora        主题
+#   vantage       anothaDev/luci-theme-vantage      LuCI 主题 + 实时仪表盘
+#                 （pkg-exact 提取 luci-theme-vantage/luci-app-vantage 两子包）
 #   athena-led    unraveloop/JDC-AX6600-...        LED 点阵屏（pkg 提取两子包）
 #   bandix-plus   timsaya/openwrt-bandix-plus      流量统计后端（pkg）
 #   luci-app-bandix-plus  timsaya/luci-app-bandix-plus     统计前端（pkg）
 #   dae           kenzok8/openwrt-daede            代理一体包（pkg-exact 提取
 #                 dae/daed/luci-app-daede/vmlinux-btf 四子包）
 #   partexp       sirpdboy/luci-app-partexp        分区扩容 Web 工具
-#   luci-app-wolultra ones20250/packages           网络唤醒（pkg-exact；上游仅剩前端，
-#                 后端依赖 feeds etherwake）
 #   mwan3         dl12345/mwan3                    多 WAN 负载均衡（nftables 版，
 #                 openwrt-25.12 分支；★ 非 feeds 里的 2.x iptables 旧版）
 #   luci-app-mwan3 dl12345/luci-app-mwan3          mwan3 界面（须与后端同源）
-#
+# 已移除：aurora 主题（→ vantage）、luci-app-wolultra 网络唤醒（定制要求删除）
 # 新增组件：仿照下方 UPDATE_PACKAGE 调用（仓库/分支/提取模式），
 # 配套 CONFIG_PACKAGE_ 行加到 Config/GENERAL_AX6600_RIVWRT.txt。
 # =========================================================
@@ -124,10 +123,12 @@ UPDATE_PACKAGE() {
 # 顺序：主题 → LED → bandix → daede
 # =========================================================
 
-# RivWRT：LuCI 主题（eamonxg 版 aurora，自带 uci-defaults 首次启动自动激活）
-UPDATE_PACKAGE "aurora" "eamonxg/luci-theme-aurora" "master"
-# RivWRT：aurora 主题设置界面（5 套预设/自定义色彩/导航布局/主题商店）
-UPDATE_PACKAGE "aurora-config" "eamonxg/luci-app-aurora-config" "master"
+# RivWRT：LuCI 主题 Vantage（anothaDev/luci-theme-vantage）+ 配套实时仪表盘
+# 仓库内是 monorepo：luci-theme-vantage / luci-app-vantage 为两个子目录包，
+# 另有 luci-app-vantage-aps / -tailscale / -traffic 三个可选扩展（不需要，不提取）。
+# 故用 pkg-exact 精确提取这两个目录；主题自带 root/etc/uci-defaults/30_luci-theme-vantage
+# 注册并激活，默认主题的兜底钉死见 Settings.sh。
+UPDATE_PACKAGE "vantage" "anothaDev/luci-theme-vantage" "main" "pkg-exact" "luci-theme-vantage luci-app-vantage"
 
 # RivWRT：LED 点阵屏控制器 —— 使用上游树内官方版
 # （package/emortal/luci-app-athena-led，ones20250 官方固件同款，自带预编译二进制零下载）。
@@ -147,10 +148,9 @@ UPDATE_PACKAGE "luci-app-bandix-plus" "timsaya/luci-app-bandix-plus" "main" "pkg
 # 删除 feeds 同名旧包（dae/daed）同样走精确匹配，luci-app-dae/daed 不同名保留无碍。
 UPDATE_PACKAGE "dae" "kenzok8/openwrt-daede" "main" "pkg-exact" "dae daed luci-app-daede vmlinux-btf ci"
 
-# RivWRT：网络唤醒。上游 wolplus 已换代为 wolultra；2026-11 起上游大杂烩仓库只剩
-# luci-app-wolultra 一个目录（旧 wolultra 后端包已删除，功能改为直接依赖 feeds 的
-# etherwake，依赖更轻），故只精确提取前端。
-UPDATE_PACKAGE "luci-app-wolultra" "ones20250/packages" "main" "pkg-exact"
+# RivWRT：网络唤醒 —— 已按定制要求移除，不再拉取 luci-app-wolultra。
+# 基座 GENERAL_AX6600.txt 里的 luci-app-wol 亦为 =n，固件内不提供唤醒界面/etherwake。
+#UPDATE_PACKAGE "luci-app-wolultra" "ones20250/packages" "main" "pkg-exact"
 
 #UPDATE_PACKAGE "mosdns" "sbwml/luci-app-mosdns" "v5" "" "v2dat"
 

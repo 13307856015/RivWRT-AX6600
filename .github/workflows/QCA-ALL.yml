@@ -38,18 +38,18 @@ jobs:
     with:
       #编译配置
       WRT_CONFIG: ${{matrix.CONFIG}}
-      #默认主题：aurora（eamonxg 版，自带自动激活脚本）
-      WRT_THEME: aurora
+      #默认主题：vantage（anothaDev，LuCI 主题 + 实时仪表盘）
+      WRT_THEME: vantage
       #默认主机名
       WRT_NAME: RivWRT
       #默认WIFI名称
       WRT_SSID: RivWRT
       #默认WIFI密码
-      WRT_WORD: 'Riv123456'  # WiFi 出厂密码（WPA2-PSK；公开仓库，README 已注明，刷机后可改）
+      WRT_WORD: 'Riv123456'  # WiFi 出厂密码（WPA2-PSK 要求 ≥8 位，"1" 无法作为 WPA 口令；刷机后可改）
       #默认地址
-      WRT_IP: 192.168.100.1
+      WRT_IP: '192.168.1.1'
       #默认密码（构建期写入 shadow，root/Web 登录用）
-      WRT_PW: Riv123456
+      WRT_PW: '1'
       #源码链接
       WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
       #源码分支

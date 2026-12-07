@@ -39,12 +39,31 @@ apply_sed_to_matches() {
 apply_sed_to_matches "./feeds/luci/collections/" "Makefile" "/attendedsysupgrade/d"
 
 # -------------------------------------------------------
-# 主题设置（aurora + 编译期默认替换）
+# 主题设置（vantage + 编译期默认替换）
 # -------------------------------------------------------
 
 if [ -n "$WRT_THEME" ] && [ "$WRT_THEME" != "bootstrap" ]; then
 	sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" $(find ./feeds/luci/collections/ -type f -name "Makefile")
 fi
+
+# 主题激活兜底：Vantage 自带 30_luci-theme-vantage（uci-defaults）负责注册与首次激活，
+# 但 bootstrap 已被移出 collection 依赖，一旦主题的默认选择逻辑生变，LuCI 会落到
+# "任一已注册主题" 而非 Vantage。这里在 base-files 里钉死 mediaurlbase（98 号，
+# 晚于主题自带的 30 号执行），且只在 /www/luci-static/<theme> 确实存在时才写，
+# 主题没进镜像时不产生死配置。
+THEME_UDIR="./package/base-files/files/etc/uci-defaults"
+mkdir -p "$THEME_UDIR"
+cat > "$THEME_UDIR/98-rivwrt-theme" <<RIVWRT_THEME
+#!/bin/sh
+# 由 Scripts/Settings.sh 生成：把默认 LuCI 主题钉死为 $WRT_THEME
+[ -d /www/luci-static/$WRT_THEME ] || exit 0
+[ "\$(uci -q get luci.main.mediaurlbase)" = "/luci-static/$WRT_THEME" ] && exit 0
+uci -q set luci.main.mediaurlbase='/luci-static/$WRT_THEME'
+uci -q commit luci
+exit 0
+RIVWRT_THEME
+chmod +x "$THEME_UDIR/98-rivwrt-theme"
+echo "RivWRT: default theme pinned to $WRT_THEME (98-rivwrt-theme)"
 
 # -------------------------------------------------------
 # IP 与主机名
@@ -136,17 +155,19 @@ fi
 
 # -------------------------------------------------------
 # RivWRT：root 密码出厂值（构建期写入 shadow，刷机即生效）
-# 出厂默认 Riv123456（与 WiFi 同码，公开仓库已在 README 明文记录，
-# 属用户决策）。用 openssl 生成 SHA512 哈希写进 /etc/shadow 的 root 行；
+# 取 WRT_PW（QCA-ALL.yml 的输入，当前为 "1"）；未传时回退 Riv123456。
+# 用 openssl 生成 SHA512 哈希写进 /etc/shadow 的 root 行；
 # 哈希字符集为 [./0-9A-Za-z]，不含 sed 特殊字符与分隔符 |，可安全内插。
+# 注意：Wi-Fi 口令走 WRT_WORD（WPA2/WPA3 要求 ≥8 位），与 root 密码独立。
 # -------------------------------------------------------
+ROOT_PW="${WRT_PW:-Riv123456}"
 SHADOW_FILE="./package/base-files/files/etc/shadow"
 if [ -f "$SHADOW_FILE" ]; then
-	ROOT_HASH=$(openssl passwd -6 'Riv123456')
+	ROOT_HASH=$(openssl passwd -6 "$ROOT_PW")
 	[ -n "$ROOT_HASH" ] || { echo "RivWRT: ERROR - 生成 root 密码哈希失败（openssl 不可用？）" >&2; exit 1; }
 	sed -i "s|^root:[^:]*:|root:${ROOT_HASH}:|" "$SHADOW_FILE"
 	grep -qE '^root:\$6\$' "$SHADOW_FILE" || { echo "RivWRT: ERROR - root 密码写入 shadow 未命中" >&2; exit 1; }
-	echo "RivWRT: root 密码出厂值已写入（Riv123456）"
+	echo "RivWRT: root 密码出厂值已写入（WRT_PW）"
 else
 	echo "RivWRT: ERROR - 未找到 $SHADOW_FILE" >&2
 	exit 1
@@ -225,7 +246,7 @@ BANNER="./package/base-files/files/etc/banner"
 
  =======================================================
    RivWRT - based on ones20250/Openwrt-AX6600
-   aurora / athena-led / bandix-plus / daede / nss
+   vantage / athena-led / bandix-plus / daede / nss
    ImmortalWrt %V, %C
  =======================================================
 RIVWRT_BANNER

@@ -110,7 +110,7 @@ jobs:
           esac
           echo "WRT_PROFILE=$WRT_PROFILE_UPPER" >> $GITHUB_ENV
           if [[ "$WRT_PROFILE_UPPER" == "RIVWRT" ]]; then
-            echo "WRT_PROFILE_DESC=RivWRT 定制版：基于 $WRT_SOURCE 基座，集成 aurora 主题、Athena LED 点阵屏控制、bandix-plus 流量统计（eBPF 旁路观察）、daede（dae eBPF 透明代理）、Podman 容器环境与 wolultra 网络唤醒；直连流量满血 NSS 硬件加速，代理流量由 dae 内核态接管" >> $GITHUB_ENV
+            echo "WRT_PROFILE_DESC=RivWRT 定制版：基于 $WRT_SOURCE 基座，集成 Vantage 主题与实时仪表盘、Athena LED 点阵屏控制、bandix-plus 流量统计（eBPF 旁路观察）、daede（dae eBPF 透明代理）；直连流量满血 NSS 硬件加速（含 Wi-Fi offload），代理流量由 dae 内核态接管；不含 Podman / ksmbd 文件共享 / 网络唤醒" >> $GITHUB_ENV
           else
             echo "WRT_PROFILE_DESC=纯净版，轻量稳定，仅含基础网络与常用管理插件，扩展插件按需自行安装" >> $GITHUB_ENV
           fi
@@ -405,7 +405,7 @@ jobs:
             - 已是 OpenWrt/ImmortalWrt 升级：选文件名带 sysupgrade 的文件
             - 刷机 / 救砖完整教程：[刷机救砖教程](${{ github.server_url }}/${{ github.repository }}/blob/main/Docs/刷机救砖教程.md)
             - Config-*.txt：本次编译的完整 .config 配置，便于复现或二次定制
-            - Packages-*.txt：外部组件（aurora 主题 / Athena LED / bandix-plus / daede）的仓库、分支与 commit 记录
+            - Packages-*.txt：外部组件（Vantage 主题 / Athena LED / bandix-plus / daede）的仓库、分支与 commit 记录
             - sha256sums.txt：固件校验文件，刷机前请先校验下载完整性（方法见 README 刷机前必读）
 
             ⚠️ 风险提示

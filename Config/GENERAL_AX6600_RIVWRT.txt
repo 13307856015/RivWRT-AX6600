@@ -35,13 +35,18 @@ CONFIG_DEBUG_INFO_BTF=y
 CONFIG_PACKAGE_luci-app-athena-led=y
 
 # -----------------
-# LuCI 主题
-# 来源：eamonxg/luci-theme-aurora（Vite + Tailwind 现代 UI，深浅色）
-# 默认主题替换由 Settings.sh 完成（luci collection 依赖 bootstrap → aurora）
+# LuCI 主题：Vantage
+# 来源：anothaDev/luci-theme-vantage（由 Scripts/Packages.sh 克隆 monorepo 后精确提取
+#       luci-theme-vantage + luci-app-vantage 两个子目录包）
+# 默认主题替换由 Settings.sh 完成（luci collection 依赖 bootstrap → vantage），
+# 另在 base-files 写入 98-rivwrt-theme 兜底钉住 luci.main.mediaurlbase。
 # -----------------
-CONFIG_PACKAGE_luci-theme-aurora=y
-# 主题设置界面（aurora 官方配套：预设/色彩/布局/背景）
-CONFIG_PACKAGE_luci-app-aurora-config=y
+CONFIG_PACKAGE_luci-theme-vantage=y
+# 配套实时仪表盘（admin/dashboard 的 Vantage 首页：设备/上行/射频/SSID/终端）
+CONFIG_PACKAGE_luci-app-vantage=y
+# 旧的 aurora 主题及设置界面已移除（包与配置都不再引用）
+# CONFIG_PACKAGE_luci-theme-aurora is not set
+# CONFIG_PACKAGE_luci-app-aurora-config is not set
 
 # -----------------
 # 流量行为统计（bandix-plus：eBPF 旁路观察）
@@ -64,8 +69,9 @@ CONFIG_PACKAGE_dae=y
 CONFIG_PACKAGE_luci-app-daede=y
 
 # -----------------
-# Podman 容器环境（连带 veth 内核支持，覆盖基座 kmod-veth=n）
-# 只装环境，不默认跑任何容器；容器数据建议落 eMMC 独立分区
+# Podman 容器环境 —— 按定制要求移除（podman / podman-compose / kmod-veth 全关）
+# 注意：Settings.sh 里 99-rivwrt-podman（关闭 podman 服务）与 podman-compose 自建包
+# 仍在，但包不再入镜像；后续要恢复容器能力，把下面三行改回 =y 即可。
 # -----------------
 CONFIG_PACKAGE_podman=n
 # compose 编排（CLI 使用：podman-compose up -d）
@@ -135,18 +141,18 @@ CONFIG_PACKAGE_mwan3=y
 CONFIG_PACKAGE_luci-app-mwan3=y
 
 # -----------------
-# 文件共享：ksmbd（内核态 SMB，替换基座的 Samba4）
-# 1G RAM 设备省 ~34MB 常驻（smbd/nmbd/notifyd/cleanupd 全家），
-# eMMC 大文件共享吞吐更高；代价：无打印共享/域控、macOS Time Machine 支持有限
-# 基座 GENERAL_AX6600.txt 中的 luci-app-samba4=y 在此覆盖关闭
+# 文件共享（ksmbd / Samba4）—— 按定制要求整体移除，不装任何 SMB 服务端与界面
+# 基座 GENERAL_AX6600.txt 的 luci-app-samba4=y 在此覆盖关闭；
+# ksmbd-server 与 luci-app-ksmbd 亦关闭，固件内无文件共享入口。
 # -----------------
 CONFIG_PACKAGE_luci-app-samba4=n
 CONFIG_PACKAGE_samba4-server=n
-CONFIG_PACKAGE_ksmbd-server=y
-CONFIG_PACKAGE_luci-app-ksmbd=y
+CONFIG_PACKAGE_ksmbd-server=n
+CONFIG_PACKAGE_luci-app-ksmbd=n
 
 # -----------------
-# 网络唤醒：用 wolultra（上游 wolplus 已换代；基座旧 luci-app-wolplus 死行已删），
-# 功能不变（etherwake 内核，LuCI 界面唤醒）
+# 网络唤醒 —— 按定制要求移除（基座 luci-app-wol=n，此处连 wolultra 一并关闭，
+# Packages.sh 也不再克隆 luci-app-wolultra）
 # -----------------
-CONFIG_PACKAGE_luci-app-wolultra=y
+CONFIG_PACKAGE_luci-app-wol=n
+CONFIG_PACKAGE_luci-app-wolultra=n

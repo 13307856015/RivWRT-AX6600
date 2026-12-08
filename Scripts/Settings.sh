@@ -924,13 +924,13 @@ PKG_RELEASE:=1
 LUCI_TITLE:=RivWRT NSS acceleration toggle and live status
 # rrdtool1 提供 /usr/bin/rrdtool —— nss-status 用它读 RRD 历史。
 # 此前仅靠 luci-app-statistics 间接带入（它依赖 +rrdtool1），属隐式依赖；
-# 若该 app 被移除，历史图会静默失效。此处显式声明 +collectd-mod-exec
-# （采集 NSS 负载所需；stat-genconfig 据此生成 Exec 行）。
+# 历史图由 collectd-mod-exec 采集（本固件按定制移除了 luci-app-statistics，
+# 默认不装 collectd，故不再硬依赖；装了 collectd 才会出历史曲线）。
 # 注：开关走的 ubus rc 对象由 rpcd 主程序 rc.c 无条件注册
 #     （main.c: rpc_rc_api_init），随 +luci-base → +rpcd 带入，
 #     不需要 rpcd-mod-rpcsys —— 后者只提供 system 对象
 #     （sysupgrade/password/reboot/factory）。
-LUCI_DEPENDS:=+luci-base +rrdtool1 +collectd-mod-exec
+LUCI_DEPENDS:=+luci-base +rrdtool1
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk

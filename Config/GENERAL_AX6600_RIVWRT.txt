@@ -69,7 +69,7 @@ CONFIG_PACKAGE_dae=y
 CONFIG_PACKAGE_luci-app-daede=y
 
 # -----------------
-# Podman 容器环境 —— 按定制要求移除（podman / podman-compose / kmod-veth 全关）
+# 容器环境：podman 移除，docker/dockerman 启用；kmod-veth 是两者共用依赖，必须 =y
 # 注意：Settings.sh 里 99-rivwrt-podman（关闭 podman 服务）与 podman-compose 自建包
 # 仍在，但包不再入镜像；后续要恢复容器能力，把下面三行改回 =y 即可。
 # -----------------
@@ -113,8 +113,8 @@ CONFIG_PACKAGE_fstrim=y
 
 # 状态历史曲线（CPU/内存/接口流量图表，collectd 常驻约 10MB）
 CONFIG_PACKAGE_luci-app-statistics=n
-# NSS 负载历史采集（exec 插件读 debugfs → RRD，供 NSS 页面出图）
-CONFIG_PACKAGE_collectd-mod-exec=n
+# NSS 负载历史采集（exec 插件读 debugfs → RRD，供 NSS 页面出图；luci-app-rivwrt-nss 依赖它）
+CONFIG_PACKAGE_collectd-mod-exec=y
 # rrdtool CLI：NSS 页面读 RRD 历史用（luci-app-statistics 亦依赖它，此处显式声明）
 CONFIG_PACKAGE_rrdtool1=y
 
@@ -201,7 +201,7 @@ CONFIG_PACKAGE_containerd=y
 CONFIG_PACKAGE_ttyd=y
 CONFIG_PACKAGE_ucode-mod-socket=y
 CONFIG_PACKAGE_iptables-mod-extra=y
-CONFIG_PACKAGE_ip6tables=y
+
 CONFIG_PACKAGE_kmod-ipt-nat=y
 CONFIG_PACKAGE_kmod-ipt-nat6=y
 CONFIG_PACKAGE_kmod-ipt-physdev=y

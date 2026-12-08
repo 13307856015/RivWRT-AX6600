@@ -158,26 +158,25 @@ CONFIG_PACKAGE_luci-app-wol=n
 CONFIG_PACKAGE_luci-app-wolultra=n
 
 
-CONFIG_PACKAGE_luci-app-dockerman=y
-CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn=y
-
 # =========================================================
-# honk（eBPF 代理）+ doona 面板 —— 定制新增
-# 后端 honk 取上游 release 预编译包（aarch64-musl-full，内嵌 doona），见
-# Scripts/pkg-override/honk/Makefile；LuCI 三件：luci-app-honk + luci-lib-daeuniverse。
-# 依赖内核：BTF（已开 CONFIG_DEBUG_INFO_BTF）+ bpffs（init 自行挂载）+
-# kmod-sched-{core,bpf}（TC 挂载 cls_bpf）+ kmod-nft-* / kmod-nfnetlink-queue（NFQUEUE）。
-# geodata 走 v2ray-geoip / v2ray-geosite（/usr/share/honk/*.dat 指向 ../v2ray/）。
-# 注意：与 dae 运行期互斥（同一 dae0/daens 数据面），界面里二选一启用。
+# 内核模块补齐（固件不预装 dockerman / honk，由用户在 LuCI 里自行安装）
+#
+# 背景：LuCI 里装 luci-app-dockerman 报「依赖的软件包 kmod-xxx 在所有仓库都未提供」，
+#   因为在线仓库的 kmod 与本机内核 ABI 不一致（kmod 必须与内核同批编译）。
+#   所以把 app 依赖的 kmod 直接编进镜像，app 本体留待用户 apk/opkg 安装。
 # =========================================================
-CONFIG_PACKAGE_honk=y
-CONFIG_PACKAGE_luci-app-honk=y
-CONFIG_PACKAGE_luci-lib-daeuniverse=y
+# ---- Docker / Dockerman 依赖 ----
+CONFIG_PACKAGE_kmod-ipt-core=y
+CONFIG_PACKAGE_kmod-ipt-extra=y
+CONFIG_PACKAGE_kmod-ipt-nat=y
+CONFIG_PACKAGE_kmod-ipt-nat6=y
+CONFIG_PACKAGE_kmod-ipt-physdev=y
+CONFIG_PACKAGE_kmod-nf-ipvs=y
+CONFIG_PACKAGE_kmod-nft-compat=y
+CONFIG_PACKAGE_kmod-ip6tables=y
+CONFIG_PACKAGE_iptables-mod-extra=y
 
-CONFIG_PACKAGE_v2ray-geoip=y
-CONFIG_PACKAGE_v2ray-geosite=y
-
-# honk 的 eBPF 数据面依赖
+# ---- honk（eBPF 代理）依赖 ----
 CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_kmod-sched-bpf=y
 CONFIG_PACKAGE_kmod-nft-core=y
@@ -185,24 +184,37 @@ CONFIG_PACKAGE_kmod-nft-queue=y
 CONFIG_PACKAGE_kmod-nfnetlink-queue=y
 CONFIG_PACKAGE_kmod-nf-conntrack=y
 
-# =========================================================
-# Docker / Dockerman —— 定制新增（kmod-veth 已在上面翻回 =y）
-# luci-app-dockerman 的依赖链：dockerd + docker(docker-cli) + docker-compose + ttyd
-# dockerd 还要求：containerd、iptables-mod-extra、kmod-ipt-nat、kmod-ipt-physdev、
-# kmod-nf-ipvs、kmod-veth，IPv6 下 ip6tables + kmod-ipt-nat6 —— 在此显式写全，
-# 避免 defconfig 阶段因符号缺失静默丢包。
-# =========================================================
-CONFIG_PACKAGE_luci-app-dockerman=y
-CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn=y
-CONFIG_PACKAGE_dockerd=y
-CONFIG_PACKAGE_docker=y
-CONFIG_PACKAGE_docker-compose=y
-CONFIG_PACKAGE_containerd=y
-CONFIG_PACKAGE_ttyd=y
-CONFIG_PACKAGE_ucode-mod-socket=y
-CONFIG_PACKAGE_iptables-mod-extra=y
-
-CONFIG_PACKAGE_kmod-ipt-nat=y
-CONFIG_PACKAGE_kmod-ipt-nat6=y
-CONFIG_PACKAGE_kmod-ipt-physdev=y
-CONFIG_PACKAGE_kmod-nf-ipvs=y
+# ---- 常用内核模块（USB 网卡/串口、文件系统、隧道、网桥过滤） ----
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_kmod-pppoe=y
+CONFIG_PACKAGE_kmod-pppol2tp=y
+CONFIG_PACKAGE_kmod-pptp=y
+CONFIG_PACKAGE_kmod-gre=y
+CONFIG_PACKAGE_kmod-vxlan=y
+CONFIG_PACKAGE_kmod-macvlan=y
+CONFIG_PACKAGE_kmod-8021q=y
+CONFIG_PACKAGE_kmod-br-netfilter=y
+CONFIG_PACKAGE_kmod-nf-nat=y
+CONFIG_PACKAGE_kmod-nf-nathelper=y
+CONFIG_PACKAGE_kmod-usb-core=y
+CONFIG_PACKAGE_kmod-usb3=y
+CONFIG_PACKAGE_kmod-usb-storage=y
+CONFIG_PACKAGE_kmod-usb-storage-uas=y
+CONFIG_PACKAGE_kmod-usb-net-rndis=y
+CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
+CONFIG_PACKAGE_kmod-usb-net-rtl8152=y
+CONFIG_PACKAGE_kmod-usb-net-asix-ax88179=y
+CONFIG_PACKAGE_kmod-usb-serial=y
+CONFIG_PACKAGE_kmod-usb-serial-ch341=y
+CONFIG_PACKAGE_kmod-usb-serial-cp210x=y
+CONFIG_PACKAGE_kmod-usb-serial-ftdi=y
+CONFIG_PACKAGE_kmod-usb-serial-pl2303=y
+CONFIG_PACKAGE_kmod-fs-ext4=y
+CONFIG_PACKAGE_kmod-fs-f2fs=y
+CONFIG_PACKAGE_kmod-fs-exfat=y
+CONFIG_PACKAGE_kmod-fs-vfat=y
+CONFIG_PACKAGE_kmod-fs-ntfs3=y
+CONFIG_PACKAGE_kmod-nls-utf8=y
+CONFIG_PACKAGE_kmod-nls-cp437=y
+CONFIG_PACKAGE_kmod-nls-iso8859-1=y

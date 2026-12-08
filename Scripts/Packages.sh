@@ -150,6 +150,25 @@ UPDATE_PACKAGE "luci-app-bandix-plus" "timsaya/luci-app-bandix-plus" "main" "pkg
 # 删除 feeds 同名旧包（dae/daed）同样走精确匹配，luci-app-dae/daed 不同名保留无碍。
 UPDATE_PACKAGE "dae" "kenzok8/openwrt-daede" "main" "pkg-exact" "dae daed luci-app-daede vmlinux-btf ci"
 
+# RivWRT：honk（dae 后继的 eBPF 代理引擎）+ doona 面板
+# 上游 daeuniverse/openwrt-packages 里 honk 是 Rust 源码编译（nightly + bpf-linker +
+# 预取 doona 前端），Action 里跑不动；这里只提取包结构（init/config/uci-defaults/
+# config.dae 与两个 LuCI 包），Makefile 由 Scripts/pkg-override/honk/Makefile 覆盖成
+# “下载上游 release 预编译 aarch64-musl-full 包（内嵌 doona）”。
+# 三件套：honk（后端） + luci-app-honk（界面） + luci-lib-daeuniverse（共享 ucode/js）。
+# 注意：honk 与 dae 共用 dae0/daens 数据面，运行期二选一（init 脚本会检测 dae）。
+UPDATE_PACKAGE "honk" "daeuniverse/openwrt-packages" "main" "pkg-exact" "luci-app-honk luci-lib-daeuniverse"
+
+# 提取出来的 LuCI 包落在 package/ 下（不是 feeds/luci/applications），
+# 其 Makefile 里的相对路径 include ../../luci.mk 会失效 -> 改为绝对路径。
+for LUCI_PKG in luci-app-honk luci-lib-daeuniverse; do
+	[ -f "./$LUCI_PKG/Makefile" ] && sed -i 's#include ../../luci.mk#include $(TOPDIR)/feeds/luci/luci.mk#' "./$LUCI_PKG/Makefile"
+done
+
+# honk 后端 Makefile 覆盖为预编译二进制版（上游源码版依赖 Rust nightly，CI 不可用）
+OVERRIDE_DIR="$(cd "$(dirname "$0")/pkg-override" && pwd)"
+cp -f "$OVERRIDE_DIR/honk/Makefile" ./honk/Makefile
+
 # RivWRT：网络唤醒 —— 已按定制要求移除，不再拉取 luci-app-wolultra。
 # 基座 GENERAL_AX6600.txt 里的 luci-app-wol 亦为 =n，固件内不提供唤醒界面/etherwake。
 #UPDATE_PACKAGE "luci-app-wolultra" "ones20250/packages" "main" "pkg-exact"
